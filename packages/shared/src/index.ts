@@ -1,1 +1,5 @@
 export * from './joinCode.ts';
+export * from './player.ts';
+export * from './protocol.ts';
+export * from './quiz.ts';
+export * from './text.ts';

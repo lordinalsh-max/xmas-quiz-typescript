@@ -7,7 +7,7 @@ against the clock, and a live scoreboard leads to a final podium.
 Built as a hands-on serverless TypeScript project: AWS Lambda, API Gateway (HTTP + WebSocket),
 DynamoDB single-table design, React + Vite, Terraform and CircleCI.
 
-> **Status:** Phase 1 of 7 — repository, static checks, unit-test runners and CI.
+> **Status:** Phase 2 of 7 — pure game logic (scoring, answer matching, state machine, timing) with full unit tests.
 > See [docs/plan.md](docs/plan.md) for the full architecture and roadmap, and
 > [docs/adr/](docs/adr/) for design decisions.
 

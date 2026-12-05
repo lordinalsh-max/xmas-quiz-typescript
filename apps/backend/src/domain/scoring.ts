@@ -1,0 +1,61 @@
+import type { Standing } from '@xmas-quiz/shared';
+
+export const SCORING = {
+  /** Points for any correct answer. */
+  base: 1000,
+  /** Extra points for answering instantly, falling linearly to 0 at the time limit. */
+  maxSpeedBonus: 500,
+  podiumPlaces: 3,
+} as const;
+
+export interface PointsInput {
+  readonly correct: boolean;
+  /** Server receive time minus question open time. Never taken from the client's clock. */
+  readonly elapsedMs: number;
+  readonly timeLimitMs: number;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+/**
+ * 1000 for a correct answer plus up to 500 for speed:
+ *   bonus = round(500 × (1 − elapsed / limit)), clamped to 0..500.
+ * Answers accepted during the grace period after the deadline still score the base points.
+ */
+export function pointsFor({ correct, elapsedMs, timeLimitMs }: PointsInput): number {
+  if (!correct) return 0;
+  const fractionRemaining = timeLimitMs > 0 ? clamp(1 - elapsedMs / timeLimitMs, 0, 1) : 0;
+  return SCORING.base + Math.round(SCORING.maxSpeedBonus * fractionRemaining);
+}
+
+export interface ScoredPlayer {
+  readonly playerId: string;
+  readonly name: string;
+  readonly score: number;
+}
+
+/**
+ * Sorts by score (highest first), then name, then id for a stable order, and assigns
+ * competition ranks: two players on 3000 are both 1st, and the next player is 3rd.
+ */
+export function rankStandings(players: readonly ScoredPlayer[]): Standing[] {
+  const sorted = [...players].sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.name.localeCompare(b.name, 'en-GB', { sensitivity: 'base' }) ||
+      a.playerId.localeCompare(b.playerId),
+  );
+
+  const standings: Standing[] = [];
+  sorted.forEach((player, index) => {
+    const previous = standings[index - 1];
+    const rank = previous?.score === player.score ? previous.rank : index + 1;
+    standings.push({ playerId: player.playerId, name: player.name, score: player.score, rank });
+  });
+  return standings;
+}
+
+/** Everyone ranked 1st–3rd. Ties can put more than three people on the podium — that's fine. */
+export function podium(standings: readonly Standing[]): Standing[] {
+  return standings.filter((s) => s.rank <= SCORING.podiumPlaces);
+}

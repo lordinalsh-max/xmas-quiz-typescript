@@ -1,0 +1,138 @@
+import { z } from 'zod';
+import { LIMITS, type PublicQuestion } from './quiz.ts';
+
+/**
+ * WebSocket protocol. Every message is a JSON object with a literal `type` field — a
+ * discriminated union. Client→server messages are untrusted, so they have zod schemas and are
+ * parsed at the boundary. Server→client messages are produced by our own code, so a plain
+ * TypeScript union is enough for the compiler to check every send.
+ */
+
+// ---------- Answers ----------
+
+export const AnswerPayloadSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('choice'), choiceIndex: z.number().int().nonnegative() }),
+  z.object({ kind: z.literal('text'), text: z.string().max(LIMITS.answerMax) }),
+]);
+export type AnswerPayload = z.infer<typeof AnswerPayloadSchema>;
+
+// ---------- Host commands ----------
+
+export const HOST_COMMANDS = [
+  'startGame',
+  'openQuestion',
+  'closeQuestion',
+  'revealAnswer',
+  'showScoreboard',
+  'next',
+  'endGame',
+] as const;
+export const HostCommandSchema = z.enum(HOST_COMMANDS);
+export type HostCommand = z.infer<typeof HostCommandSchema>;
+
+// ---------- Client → server ----------
+
+export const ClientMessageSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('sync') }),
+  z.object({ type: z.literal('ping') }),
+  z.object({
+    type: z.literal('player.submitAnswer'),
+    questionIndex: z.number().int().nonnegative(),
+    answer: AnswerPayloadSchema,
+  }),
+  z.object({ type: z.literal('host.command'), command: HostCommandSchema }),
+]);
+export type ClientMessage = z.infer<typeof ClientMessageSchema>;
+
+/** Parses a raw WebSocket frame body. Never throws: bad JSON and bad shapes both return null. */
+export function parseClientMessage(raw: string | undefined): ClientMessage | null {
+  if (raw === undefined) return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const parsed = ClientMessageSchema.safeParse(json);
+  return parsed.success ? parsed.data : null;
+}
+
+// ---------- Server → client ----------
+
+export type GamePhaseName =
+  | 'LOBBY'
+  | 'ROUND_INTRO'
+  | 'QUESTION_OPEN'
+  | 'QUESTION_CLOSED'
+  | 'ANSWER_REVEALED'
+  | 'SCOREBOARD'
+  | 'FINISHED';
+
+export interface PublicPlayer {
+  readonly playerId: string;
+  readonly name: string;
+  readonly score: number;
+  readonly connected: boolean;
+}
+
+export interface Standing {
+  readonly playerId: string;
+  readonly name: string;
+  readonly score: number;
+  /** Competition ranking: equal scores share a rank, the next rank is skipped (1, 1, 3). */
+  readonly rank: number;
+}
+
+export interface PublicGameState {
+  readonly gameId: string;
+  readonly joinCode: string;
+  readonly quizTitle: string;
+  readonly phase: GamePhaseName;
+  readonly roundIndex: number | null;
+  readonly roundTitle: string | null;
+  readonly totalQuestions: number;
+  readonly question: PublicQuestion | null;
+  readonly deadline: number | null;
+  readonly players: readonly PublicPlayer[];
+}
+
+export type ErrorCode =
+  | 'BAD_MESSAGE'
+  | 'NOT_ALLOWED'
+  | 'ILLEGAL_TRANSITION'
+  | 'NOT_ACCEPTING_ANSWERS'
+  | 'WRONG_QUESTION'
+  | 'TOO_LATE'
+  | 'ALREADY_ANSWERED'
+  | 'INVALID_ANSWER'
+  | 'INTERNAL';
+
+export type ServerMessage =
+  | { readonly type: 'game.state'; readonly state: PublicGameState; readonly serverNow: number }
+  | { readonly type: 'lobby.playerJoined'; readonly player: PublicPlayer }
+  | {
+      readonly type: 'round.started';
+      readonly roundIndex: number;
+      readonly roundTitle: string;
+    }
+  | {
+      readonly type: 'question.opened';
+      readonly question: PublicQuestion;
+      readonly deadline: number;
+      readonly serverNow: number;
+    }
+  | { readonly type: 'answer.ack'; readonly questionIndex: number }
+  | { readonly type: 'answers.progress'; readonly answered: number; readonly total: number }
+  | { readonly type: 'question.closed'; readonly questionIndex: number }
+  | {
+      readonly type: 'answer.revealed';
+      readonly questionIndex: number;
+      readonly correctAnswer: string;
+      readonly you?: { readonly correct: boolean; readonly points: number };
+    }
+  | { readonly type: 'scoreboard.updated'; readonly standings: readonly Standing[] }
+  | { readonly type: 'game.finished'; readonly podium: readonly Standing[] }
+  | { readonly type: 'pong' }
+  | { readonly type: 'error'; readonly code: ErrorCode; readonly message: string };
+
+export type ServerMessageType = ServerMessage['type'];

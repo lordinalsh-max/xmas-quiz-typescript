@@ -53,12 +53,22 @@ flowchart LR
 ### State machine
 
 `LOBBY → ROUND_INTRO → QUESTION_OPEN → QUESTION_CLOSED → ANSWER_REVEALED → SCOREBOARD → (next) … → FINISHED`.
-`transition(state, command, now): Result<GameState, TransitionError>` — pure.
+`transition(state, command, { now, layout }): Result<GameState, TransitionError>` — pure.
+Implemented in `apps/backend/src/domain/gameState.ts`. Question indexes are global across
+rounds. `next` within a round opens the next question directly; crossing into a new round goes
+via `ROUND_INTRO`; `next` is also allowed from `ANSWER_REVEALED` (skip the scoreboard);
+`revealAnswer` is allowed straight from `QUESTION_OPEN`; `endGame` works from any phase except
+`FINISHED`.
 
 ### Scoring
 
-Correct = 1000 + speed bonus `round(500 × (1 − elapsed/limit))` clamped 0..500. Free text is
-normalised and matched against accepted answers (edit distance ≤ 1 for length > 4).
+Correct = 1000 + speed bonus `round(500 × (1 − elapsed/limit))` clamped 0..500. Answers in the
+1.5 s grace period after the deadline score the base 1000 only.
+
+Free text is normalised (Unicode accents removed, case, punctuation, `&` → "and", leading
+"the/a/an") and matched against the accepted answers. One edit is forgiven for accepted answers
+of 5+ characters that aren't numbers. Two edits are **not** forgiven, because that would make
+"Dancer" match "Prancer"; spelling variants such as "Rudolf" must be added as accepted answers.
 Stretch: host override.
 
 ## DynamoDB
@@ -98,7 +108,7 @@ TTL attribute `expiresAt` on game/code/connection items (created + 48h, refreshe
 ## WebSocket protocol
 
 Client → server: `sync`, `ping`, `player.submitAnswer`, `host.command`.
-Server → client: `game.state`, `lobby.playerJoined`, `question.opened`, `answer.ack`,
+Server → client: `game.state`, `lobby.playerJoined`, `round.started`, `question.opened`, `answer.ack`,
 `answers.progress`, `question.closed`, `answer.revealed`, `scoreboard.updated`,
 `game.finished`, `pong`, `error`.
 `$connect` can't send messages, so the client sends `sync` after `open`.

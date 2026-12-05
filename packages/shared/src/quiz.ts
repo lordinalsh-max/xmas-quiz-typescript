@@ -1,0 +1,103 @@
+import { z } from 'zod';
+
+/**
+ * Quiz authoring schema — validated at the API boundary (create/update quiz) and reused by the
+ * frontend editor so both sides agree on the rules.
+ *
+ * `z.discriminatedUnion('kind', …)` is zod's version of a tagged union: it reads `kind` first and
+ * then validates against exactly one branch, which gives precise error messages.
+ */
+
+export const LIMITS = {
+  textMax: 300,
+  answerMax: 100,
+  choicesMin: 2,
+  choicesMax: 6,
+  acceptedAnswersMax: 10,
+  questionsPerRoundMax: 50,
+  roundsMax: 10,
+  questionsTotalMax: 100,
+  timeLimitMinSeconds: 5,
+  timeLimitMaxSeconds: 120,
+  defaultTimeLimitSeconds: 20,
+} as const;
+
+const Text = z.string().trim().min(1, 'Required').max(LIMITS.textMax);
+const ShortText = z.string().trim().min(1, 'Required').max(LIMITS.answerMax);
+
+const TimeLimitSeconds = z
+  .number()
+  .int()
+  .min(LIMITS.timeLimitMinSeconds)
+  .max(LIMITS.timeLimitMaxSeconds)
+  .default(LIMITS.defaultTimeLimitSeconds);
+
+export const MultipleChoiceQuestionSchema = z
+  .object({
+    kind: z.literal('multipleChoice'),
+    prompt: Text,
+    choices: z.array(ShortText).min(LIMITS.choicesMin).max(LIMITS.choicesMax),
+    correctIndex: z.number().int().nonnegative(),
+    timeLimitSeconds: TimeLimitSeconds,
+  })
+  // Cross-field rule: zod's `refine` runs after the shape is valid.
+  .refine((q) => q.correctIndex < q.choices.length, {
+    error: 'correctIndex must point at one of the choices',
+    path: ['correctIndex'],
+  });
+
+export const FreeTextQuestionSchema = z.object({
+  kind: z.literal('freeText'),
+  prompt: Text,
+  acceptedAnswers: z.array(ShortText).min(1).max(LIMITS.acceptedAnswersMax),
+  timeLimitSeconds: TimeLimitSeconds,
+});
+
+export const QuestionSchema = z.discriminatedUnion('kind', [
+  MultipleChoiceQuestionSchema,
+  FreeTextQuestionSchema,
+]);
+
+export const RoundSchema = z.object({
+  title: Text,
+  questions: z.array(QuestionSchema).min(1).max(LIMITS.questionsPerRoundMax),
+});
+
+export const QuizInputSchema = z
+  .object({
+    title: Text,
+    rounds: z.array(RoundSchema).min(1).max(LIMITS.roundsMax),
+  })
+  .refine(
+    (quiz) =>
+      quiz.rounds.reduce((total, round) => total + round.questions.length, 0) <=
+      LIMITS.questionsTotalMax,
+    { error: `A quiz can have at most ${LIMITS.questionsTotalMax} questions`, path: ['rounds'] },
+  );
+
+/** `z.output` is the type *after* defaults/transforms run (so timeLimitSeconds is always set). */
+export type MultipleChoiceQuestion = z.output<typeof MultipleChoiceQuestionSchema>;
+export type FreeTextQuestion = z.output<typeof FreeTextQuestionSchema>;
+export type Question = z.output<typeof QuestionSchema>;
+export type Round = z.output<typeof RoundSchema>;
+export type QuizInput = z.output<typeof QuizInputSchema>;
+
+/** What players see while a question is open — never includes the answer. */
+export type PublicQuestion =
+  | {
+      readonly kind: 'multipleChoice';
+      readonly index: number;
+      readonly roundIndex: number;
+      readonly roundTitle: string;
+      readonly prompt: string;
+      readonly choices: readonly string[];
+      readonly timeLimitSeconds: number;
+    }
+  | {
+      readonly kind: 'freeText';
+      readonly index: number;
+      readonly roundIndex: number;
+      readonly roundTitle: string;
+      readonly prompt: string;
+      readonly timeLimitSeconds: number;
+    };

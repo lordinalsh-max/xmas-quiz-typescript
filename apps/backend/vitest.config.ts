@@ -13,7 +13,10 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/domain/**'],
+      reporter: ['text-summary', 'html', 'lcov'],
       reportsDirectory: '../../reports/coverage/backend',
+      // The domain is pure logic with no I/O: there is no excuse for untested branches.
+      thresholds: { lines: 100, functions: 100, branches: 95, statements: 100 },
     },
     projects: [
       {
