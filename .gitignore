@@ -1,0 +1,42 @@
+# deps & builds
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# env & secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+infra/**/*.auto.tfvars
+infra/**/secrets.tfvars
+infra/**/local.tfvars
+
+# terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan*
+crash.log
+.terraform.tfstate.lock.info
+
+# cypress
+e2e/cypress/videos/
+e2e/cypress/screenshots/
+
+# wireshark captures and TLS key logs (Phase 7)
+*.pcap
+*.pcapng
+sslkeylog*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
