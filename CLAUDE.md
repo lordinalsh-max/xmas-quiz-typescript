@@ -5,6 +5,7 @@ architecture, DynamoDB key design, message protocol and phase plan live in
 [docs/plan.md](docs/plan.md); decisions are recorded in `docs/adr/`.
 
 ## Non-negotiable stack (do not swap)
+
 - Backend: strict TypeScript (no `any`) on Node.js LTS, AWS Lambda, bundled with esbuild.
   Business logic lives in pure modules under `apps/backend/src/domain/`; handlers stay thin.
 - API Gateway HTTP API (REST) + WebSocket API. DynamoDB single table, on-demand, TTL.
@@ -16,6 +17,7 @@ architecture, DynamoDB key design, message protocol and phase plan live in
   (frontend), Cypress (e2e against staging), post-deploy smoke test.
 
 ## Working rules
+
 - Ask the user before running anything that creates or changes real AWS resources.
 - Never commit secrets (tfvars with emails, passphrases, tokens, `.env`).
 - Work in phases; each phase ends with passing tests and a commit.
@@ -23,6 +25,7 @@ architecture, DynamoDB key design, message protocol and phase plan live in
 - AWS CLI profile: `xmas-quiz-typescript`, region `eu-west-2`.
 
 <!-- BEGIN AWS Agent Toolkit rules -->
+
 # AWS Guidance
 
 - Where these AWS rules conflict with the project's own instructions, the
@@ -94,4 +97,5 @@ architecture, DynamoDB key design, message protocol and phase plan live in
   NOT hit the Secrets Manager Agent daemon directly. MUST use
   `{{resolve:secretsmanager:secret-id:SecretString:json-key}}` with
   `asm-exec` so the secret resolves at runtime without entering context.
+
 <!-- END AWS Agent Toolkit rules -->

@@ -1,0 +1,20 @@
+{
+  "name": "@xmas-quiz/backend",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Lambda handlers and pure game logic",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test:unit": "vitest run --project unit"
+  },
+  "dependencies": {
+    "@xmas-quiz/shared": "^0.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.164",
+    "@vitest/coverage-v8": "^5.1.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules
+dist
+build
+coverage
+reports
+package-lock.json
+.terraform
+*.tfstate*

@@ -1,0 +1,71 @@
+# CircleCI pipeline — Phase 1: static checks + unit tests.
+# Later phases add: integration (DynamoDB Local), build, terraform plan/apply,
+# e2e against staging, manual approval, prod deploy, smoke tests.
+version: 2.1
+
+orbs:
+  # Provides `node/install-packages`: runs `npm ci` with a cache keyed on package-lock.json.
+  node: circleci/node@7.3.0
+
+executors:
+  node:
+    docker:
+      - image: cimg/node:24.23
+    resource_class: medium
+    environment:
+      CI: 'true'
+
+jobs:
+  install:
+    executor: node
+    steps:
+      - checkout
+      - node/install-packages:
+          pkg-manager: npm
+      # Hand node_modules to downstream jobs so they don't reinstall.
+      - persist_to_workspace:
+          root: .
+          paths:
+            - node_modules
+            - apps/*/node_modules
+            - packages/*/node_modules
+
+  lint-and-typecheck:
+    executor: node
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Prettier
+          command: npm run format:check
+      - run:
+          name: ESLint
+          command: npm run lint
+      - run:
+          name: TypeScript
+          command: npm run typecheck
+
+  unit-tests:
+    executor: node
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Unit tests (Vitest backend + shared, Jest frontend)
+          command: npm run test:unit
+      - store_test_results:
+          path: reports/junit
+      - store_artifacts:
+          path: reports
+          destination: reports
+
+workflows:
+  ci:
+    jobs:
+      - install
+      - lint-and-typecheck:
+          requires: [install]
+      - unit-tests:
+          requires: [install]
