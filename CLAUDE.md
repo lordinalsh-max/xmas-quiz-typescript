@@ -22,7 +22,10 @@ architecture, DynamoDB key design, message protocol and phase plan live in
 - Never commit secrets (tfvars with emails, passphrases, tokens, `.env`).
 - Work in phases; each phase ends with passing tests and a commit.
 - Explain TypeScript patterns for someone coming from Python.
-- AWS CLI profile: `xmas-quiz-typescript`, region `eu-west-2`.
+- AWS CLI profile: `xmas-quiz-typescript`, region `eu-west-2`. It is an IAM Identity Center
+  (SSO) profile for `sam-admin` / `AdministratorAccess`; if credentials have expired, ask the
+  user to run `aws sso login --profile xmas-quiz-typescript`. Never use root.
+  See [docs/runbooks/admin-access.md](docs/runbooks/admin-access.md).
 
 <!-- BEGIN AWS Agent Toolkit rules -->
 
