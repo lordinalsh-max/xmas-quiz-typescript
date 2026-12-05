@@ -1,3 +1,4 @@
+export * from './api.ts';
 export * from './joinCode.ts';
 export * from './player.ts';
 export * from './protocol.ts';

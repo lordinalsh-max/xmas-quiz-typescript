@@ -91,19 +91,27 @@ Stretch: host override.
 | AP14 | Scoreboard                                      |
 | AP15 | Expire games (TTL)                              |
 
-| Entity            | PK            | SK                            | GSI1PK / GSI1SK           |
-| ----------------- | ------------- | ----------------------------- | ------------------------- |
-| Quiz meta         | `QUIZ#<id>`   | `META`                        | `QUIZZES` / `<createdAt>` |
-| Quiz question     | `QUIZ#<id>`   | `Q#<round:02>#<q:03>`         | –                         |
-| Join code         | `CODE#<code>` | `CODE`                        | –                         |
-| Game meta         | `GAME#<id>`   | `META`                        | –                         |
-| Question snapshot | `GAME#<id>`   | `SNAPSHOT`                    | –                         |
-| Player            | `GAME#<id>`   | `PLAYER#<playerId>`           | –                         |
-| Name lock         | `GAME#<id>`   | `NAME#<lower>`                | –                         |
-| Answer            | `GAME#<id>`   | `ANSWER#<qIdx:03>#<playerId>` | –                         |
-| Connection        | `GAME#<id>`   | `CONN#<connId>`               | `CONN#<connId>` / `CONN`  |
+As built in Phase 3 (`apps/backend/src/data/keys.ts`; rationale in ADR 0001):
 
-TTL attribute `expiresAt` on game/code/connection items (created + 48h, refreshed on activity).
+| Entity            | PK            | SK                            | Index / notes                                        |
+| ----------------- | ------------- | ----------------------------- | ---------------------------------------------------- |
+| Quiz              | `QUIZ#<id>`   | `QUIZ`                        | Whole quiz in one item. Sparse GSI `QuizList` (AP3)  |
+| Join code         | `CODE#<code>` | `CODE`                        | Conditional put = uniqueness (AP4, AP5)              |
+| Game meta         | `GAME#<id>`   | `META`                        | `state`, `version` (AP11), `playerCount` (≤ 40)      |
+| Quiz snapshot     | `GAME#<id>`   | `SNAPSHOT`                    | Immutable; cached in warm Lambdas                    |
+| Player            | `GAME#<id>`   | `PLAYER#<playerId>`           | `score` updated with `ADD` in the reveal transaction |
+| Name lock         | `GAME#<id>`   | `NAME#<nameKey>`              | Conditional put = unique names (AP6)                 |
+| Answer            | `GAME#<id>`   | `ANSWER#<qIdx:03>#<playerId>` | Conditional put = one answer each (AP12)             |
+| Connection (game) | `GAME#<id>`   | `CONN#<connId>`               | Broadcast list (AP9)                                 |
+| Connection lookup | `CONN#<id>`   | `CONN`                        | connectionId → game, strongly consistent (AP10)      |
+
+Changes from the original draft: the quiz is one item instead of one item per question (it is
+always read and written whole); GSI1 is replaced by the dedicated sparse `QuizList` index;
+the connection lookup is a main-table item instead of a GSI, because GSIs are eventually
+consistent and clients send `sync` immediately after connecting.
+
+TTL attribute `expiresAt` (epoch seconds): game, code, player, answer items expire 48 h after
+creation; connections after 3 h (API Gateway's 2 h connection limit plus slack).
 
 ## WebSocket protocol
 

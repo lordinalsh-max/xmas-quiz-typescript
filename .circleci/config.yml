@@ -1,6 +1,6 @@
-# CircleCI pipeline — Phase 1: static checks + unit tests.
-# Later phases add: integration (DynamoDB Local), build, terraform plan/apply,
-# e2e against staging, manual approval, prod deploy, smoke tests.
+# CircleCI pipeline — Phase 3: static checks, unit tests, integration tests.
+# Later phases add: build, terraform plan/apply, e2e against staging, manual approval,
+# prod deploy, smoke tests.
 version: 2.1
 
 orbs:
@@ -61,6 +61,29 @@ jobs:
           path: reports
           destination: reports
 
+  integration-tests:
+    # A secondary container in the same job: CircleCI runs it alongside the primary image and
+    # it is reachable on localhost. No Docker-in-Docker needed (see ADR 0007).
+    docker:
+      - image: cimg/node:24.23
+      - image: amazon/dynamodb-local:3.3.2
+        command: ['-jar', 'DynamoDBLocal.jar', '-inMemory', '-sharedDb']
+    resource_class: medium
+    environment:
+      CI: 'true'
+      DYNAMODB_ENDPOINT: http://localhost:8000
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Integration tests (Lambda handlers against DynamoDB Local)
+          command: >-
+            npm run test:integration -w @xmas-quiz/backend --
+            --outputFile.junit=../../reports/junit/backend-integration.xml
+      - store_test_results:
+          path: reports/junit
+
 workflows:
   ci:
     jobs:
@@ -69,3 +92,6 @@ workflows:
           requires: [install]
       - unit-tests:
           requires: [install]
+      # The trophy's biggest layer, but slower: run it once the fast feedback is green.
+      - integration-tests:
+          requires: [lint-and-typecheck, unit-tests]

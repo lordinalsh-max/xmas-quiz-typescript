@@ -7,7 +7,8 @@ against the clock, and a live scoreboard leads to a final podium.
 Built as a hands-on serverless TypeScript project: AWS Lambda, API Gateway (HTTP + WebSocket),
 DynamoDB single-table design, React + Vite, Terraform and CircleCI.
 
-> **Status:** Phase 2 of 7 — pure game logic (scoring, answer matching, state machine, timing) with full unit tests.
+> **Status:** Phase 3 of 7 — DynamoDB data layer and Lambda handlers, with integration tests
+> against DynamoDB Local.
 > See [docs/plan.md](docs/plan.md) for the full architecture and roadmap, and
 > [docs/adr/](docs/adr/) for design decisions.
 
@@ -44,4 +45,18 @@ npm run dev -w @xmas-quiz/frontend   # http://localhost:5173
 | `npm run test:unit`    | Vitest (backend, shared) and Jest + RTL (frontend) |
 | `npm run check`        | All of the above, in CI order                      |
 
-_Integration, end-to-end, deployment and cost sections are added in later phases._
+### Integration tests
+
+These run the real Lambda handlers against DynamoDB Local in Docker. Each test file creates
+its own table, so they run in parallel and need no cleanup.
+
+```sh
+npm run db:up              # docker compose up -d dynamodb  (port 8000)
+npm run test:integration
+npm run db:down
+```
+
+If DynamoDB Local isn't running, the suite stops immediately with a message saying how to
+start it.
+
+_End-to-end, deployment and cost sections are added in later phases._

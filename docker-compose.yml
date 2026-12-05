@@ -1,0 +1,10 @@
+# Local dependencies for integration tests and local development.
+#   docker compose up -d dynamodb
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:3.3.2
+    # -inMemory: fast, nothing persisted between runs. -sharedDb: one database regardless of
+    # the region/credentials the client uses.
+    command: ['-jar', 'DynamoDBLocal.jar', '-inMemory', '-sharedDb']
+    ports:
+      - '8000:8000'

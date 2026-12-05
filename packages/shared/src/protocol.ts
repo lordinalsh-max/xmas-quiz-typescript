@@ -105,6 +105,8 @@ export type ErrorCode =
   | 'TOO_LATE'
   | 'ALREADY_ANSWERED'
   | 'INVALID_ANSWER'
+  | 'CONFLICT'
+  | 'GAME_NOT_FOUND'
   | 'INTERNAL';
 
 export type ServerMessage =

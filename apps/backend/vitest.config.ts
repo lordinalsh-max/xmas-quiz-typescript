@@ -23,6 +23,22 @@ export default defineConfig({
         extends: true,
         test: { name: 'unit', include: ['test/unit/**/*.test.ts'] },
       },
+      {
+        extends: true,
+        test: {
+          name: 'integration',
+          include: ['test/integration/**/*.test.ts'],
+          // Fails fast with a clear message if DynamoDB Local isn't running.
+          globalSetup: ['test/integration/support/globalSetup.ts'],
+          env: {
+            DYNAMODB_ENDPOINT: process.env['DYNAMODB_ENDPOINT'] ?? 'http://localhost:8000',
+            POWERTOOLS_LOG_LEVEL: 'SILENT',
+            AWS_REGION: 'eu-west-2',
+          },
+          testTimeout: 15_000,
+          hookTimeout: 30_000,
+        },
+      },
     ],
   },
 });
