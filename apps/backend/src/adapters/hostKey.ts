@@ -16,6 +16,9 @@ export class SsmHostKeyVerifier implements HostKeyVerifier {
   constructor(private readonly parameterName: string) {}
 
   async verify(candidate: string | undefined): Promise<boolean> {
+    // Anonymous requests are rejected without touching SSM: cheaper, and a missing or
+    // misconfigured parameter can't turn a plain 401 into a 500.
+    if (candidate === undefined || candidate === '') return false;
     return tokenMatchesHash(candidate, await this.hash());
   }
 

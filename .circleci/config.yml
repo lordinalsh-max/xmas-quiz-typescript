@@ -1,19 +1,78 @@
-# CircleCI pipeline — Phase 3: static checks, unit tests, integration tests.
-# Later phases add: build, terraform plan/apply, e2e against staging, manual approval,
-# prod deploy, smoke tests.
+# CircleCI pipeline — Phase 4:
+#   install → [lint+typecheck ∥ unit] → integration → build → plan (staging)
+#   → deploy staging (main only) → smoke test staging
+# Phase 6 adds: e2e against staging, manual approval, prod plan/deploy, prod smoke test.
+#
+# AWS access uses OIDC only (ADR 0005): each job exchanges CircleCI's short-lived signed token
+# for temporary role credentials. There are no AWS keys in CircleCI. The project needs three
+# NON-secret environment variables (Project Settings > Environment Variables):
+#   TF_STATE_BUCKET               Terraform state bucket (from infra/bootstrap outputs)
+#   AWS_ROLE_ARN_PLAN             read-only role for terraform plan on any branch
+#   AWS_ROLE_ARN_DEPLOY_STAGING   deploy role, which only trusts main of this repository
 version: 2.1
 
 orbs:
-  # Provides `node/install-packages`: runs `npm ci` with a cache keyed on package-lock.json.
-  node: circleci/node@7.3.0
+  node: circleci/node@7.3.0 # npm ci with a cache keyed on package-lock.json
+  aws-cli: circleci/aws-cli@5.5.0 # installs the AWS CLI
+  terraform: circleci/terraform@3.7.0 # installs Terraform
 
 executors:
   node:
     docker:
-      - image: cimg/node:24.23
+      - image: cimg/node:26.14
     resource_class: medium
     environment:
       CI: 'true'
+      AWS_REGION: eu-west-2
+      AWS_DEFAULT_REGION: eu-west-2
+
+commands:
+  assume-aws-role:
+    description: >
+      Exchange CircleCI's V3 OIDC token for temporary AWS credentials. Writing the token to a
+      file and exporting AWS_ROLE_ARN + AWS_WEB_IDENTITY_TOKEN_FILE is the standard web identity
+      mechanism: the AWS CLI, SDKs and Terraform all assume the role themselves. The V3 token's
+      `sub` carries the repo and branch of both the code and the config, which the deploy
+      role's trust policy checks.
+    parameters:
+      role_arn_env_var:
+        type: env_var_name
+    steps:
+      - run:
+          name: Assume AWS role via OIDC
+          command: |
+            if [ -z "${CIRCLE_OIDC_TOKEN_V3:-}" ]; then
+              echo "CIRCLE_OIDC_TOKEN_V3 is empty (no checkout source?)" >&2; exit 1
+            fi
+            role_arn="${<< parameters.role_arn_env_var >>:?<< parameters.role_arn_env_var >> is not set in project settings}"
+            printf '%s' "$CIRCLE_OIDC_TOKEN_V3" > "$HOME/.aws-oidc-token"
+            {
+              echo "export AWS_ROLE_ARN='$role_arn'"
+              echo "export AWS_WEB_IDENTITY_TOKEN_FILE='$HOME/.aws-oidc-token'"
+              echo "export AWS_ROLE_SESSION_NAME='circleci-${CIRCLE_PROJECT_REPONAME}-${CIRCLE_BUILD_NUM}'"
+            } >> "$BASH_ENV"
+      - run:
+          name: Show assumed identity
+          command: aws sts get-caller-identity --query Arn --output text
+
+  install-deploy-tools:
+    steps:
+      - aws-cli/install
+      - terraform/install:
+          terraform_version: 1.17.2
+
+  terraform-init:
+    parameters:
+      environment:
+        type: string
+    steps:
+      - run:
+          name: terraform init (<< parameters.environment >>)
+          working_directory: infra/live
+          command: |
+            terraform init -input=false \
+              -backend-config=backends/<< parameters.environment >>.hcl \
+              -backend-config="bucket=${TF_STATE_BUCKET:?TF_STATE_BUCKET is not set in project settings}"
 
 jobs:
   install:
@@ -45,6 +104,16 @@ jobs:
       - run:
           name: TypeScript
           command: npm run typecheck
+      - terraform/install:
+          terraform_version: 1.17.2
+      - run:
+          name: Terraform fmt and validate (no AWS access needed)
+          command: |
+            terraform fmt -check -recursive infra
+            for stack in infra/bootstrap infra/live; do
+              terraform -chdir="$stack" init -backend=false -input=false >/dev/null
+              terraform -chdir="$stack" validate
+            done
 
   unit-tests:
     executor: node
@@ -65,7 +134,7 @@ jobs:
     # A secondary container in the same job: CircleCI runs it alongside the primary image and
     # it is reachable on localhost. No Docker-in-Docker needed (see ADR 0007).
     docker:
-      - image: cimg/node:24.23
+      - image: cimg/node:26.14
       - image: amazon/dynamodb-local:3.3.2
         command: ['-jar', 'DynamoDBLocal.jar', '-inMemory', '-sharedDb']
     resource_class: medium
@@ -84,6 +153,112 @@ jobs:
       - store_test_results:
           path: reports/junit
 
+  build:
+    executor: node
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Bundle Lambdas (esbuild) and build the site (Vite)
+          command: npm run build
+      # Build once; the same artefacts are planned, deployed and smoke-tested.
+      - persist_to_workspace:
+          root: .
+          paths:
+            - apps/backend/dist
+            - apps/frontend/dist
+
+  terraform-plan:
+    executor: node
+    parameters:
+      environment:
+        type: string
+      role_arn_env_var:
+        type: env_var_name
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - install-deploy-tools
+      - assume-aws-role:
+          role_arn_env_var: << parameters.role_arn_env_var >>
+      - terraform-init:
+          environment: << parameters.environment >>
+      - run:
+          name: terraform plan (<< parameters.environment >>)
+          working_directory: infra/live
+          command: |
+            terraform plan -input=false -var-file=env/<< parameters.environment >>.tfvars -out=tfplan
+            terraform show -no-color tfplan > plan.txt
+      - store_artifacts:
+          path: infra/live/plan.txt
+          destination: terraform-plan-<< parameters.environment >>.txt
+      # The deploy job applies exactly this plan, including the zips it was computed from.
+      - persist_to_workspace:
+          root: .
+          paths:
+            - infra/live/tfplan
+            - infra/live/.build
+
+  deploy:
+    executor: node
+    parameters:
+      environment:
+        type: string
+      role_arn_env_var:
+        type: env_var_name
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - install-deploy-tools
+      - assume-aws-role:
+          role_arn_env_var: << parameters.role_arn_env_var >>
+      - terraform-init:
+          environment: << parameters.environment >>
+      - run:
+          name: terraform apply (saved plan)
+          working_directory: infra/live
+          command: |
+            terraform apply -input=false tfplan
+            terraform output -json > ../../tf-outputs.json
+      - run:
+          name: Publish the site and its runtime config
+          command: |
+            bucket=$(jq -r .site_bucket.value tf-outputs.json)
+            distribution=$(jq -r .distribution_id.value tf-outputs.json)
+            # Hashed assets never change: cache for a year. index.html and config.json are
+            # uploaded with no-cache so a deploy is visible immediately.
+            aws s3 sync apps/frontend/dist "s3://$bucket" --delete \
+              --exclude index.html --cache-control "public,max-age=31536000,immutable"
+            aws s3 cp apps/frontend/dist/index.html "s3://$bucket/index.html" \
+              --cache-control "no-cache" --content-type "text/html; charset=utf-8"
+            jq -n --arg http "$(jq -r .http_api_url.value tf-outputs.json)" \
+                  --arg ws "$(jq -r .ws_url.value tf-outputs.json)" \
+                  '{httpApiUrl: $http, wsUrl: $ws}' > config.json
+            aws s3 cp config.json "s3://$bucket/config.json" \
+              --cache-control "no-cache" --content-type "application/json"
+            aws cloudfront create-invalidation --distribution-id "$distribution" \
+              --paths /index.html /config.json --query Invalidation.Id --output text
+      - persist_to_workspace:
+          root: .
+          paths:
+            - tf-outputs.json
+
+  smoke-test:
+    executor: node
+    parameters:
+      environment:
+        type: string
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Smoke test << parameters.environment >>
+          command: node scripts/smoke.mjs tf-outputs.json
+
 workflows:
   ci:
     jobs:
@@ -95,3 +270,26 @@ workflows:
       # The trophy's biggest layer, but slower: run it once the fast feedback is green.
       - integration-tests:
           requires: [lint-and-typecheck, unit-tests]
+      - build:
+          requires: [integration-tests]
+      # Plan on every branch with the read-only role, so a pull request shows its infra diff.
+      - terraform-plan:
+          name: plan-staging
+          environment: staging
+          role_arn_env_var: AWS_ROLE_ARN_PLAN
+          requires: [build]
+      - deploy:
+          name: deploy-staging
+          environment: staging
+          role_arn_env_var: AWS_ROLE_ARN_DEPLOY_STAGING
+          requires: [plan-staging]
+          filters:
+            branches:
+              only: main
+      - smoke-test:
+          name: smoke-staging
+          environment: staging
+          requires: [deploy-staging]
+          filters:
+            branches:
+              only: main

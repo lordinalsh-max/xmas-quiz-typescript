@@ -41,3 +41,10 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# terraform working files
+*_override.tf
+infra/**/plan*.txt
+infra/**/apply*.txt
+infra/**/replan*.txt
+infra/live/.build/

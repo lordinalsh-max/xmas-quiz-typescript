@@ -7,8 +7,7 @@ against the clock, and a live scoreboard leads to a final podium.
 Built as a hands-on serverless TypeScript project: AWS Lambda, API Gateway (HTTP + WebSocket),
 DynamoDB single-table design, React + Vite, Terraform and CircleCI.
 
-> **Status:** Phase 3 of 7 — DynamoDB data layer and Lambda handlers, with integration tests
-> against DynamoDB Local.
+> **Status:** Phase 4 of 7 — Terraform for staging, deployed from CircleCI with OIDC.
 > See [docs/plan.md](docs/plan.md) for the full architecture and roadmap, and
 > [docs/adr/](docs/adr/) for design decisions.
 
@@ -24,7 +23,7 @@ docs/             plan, ADRs, guides
 
 ## Prerequisites
 
-- Node.js 24 (`.nvmrc`) and npm 11
+- Node.js 26 LTS (`.nvmrc`) and npm 11
 - Docker Desktop (integration tests, from Phase 3)
 - Terraform ≥ 1.10 and the AWS CLI (deployment, from Phase 4)
 
@@ -59,4 +58,35 @@ npm run db:down
 If DynamoDB Local isn't running, the suite stops immediately with a message saying how to
 start it.
 
-_End-to-end, deployment and cost sections are added in later phases._
+## Deployment
+
+Everything in AWS is Terraform (`infra/`), deployed by CircleCI. Nobody runs `terraform apply`
+against an environment by hand.
+
+```
+infra/bootstrap   one-off account setup, applied by a human admin: state bucket, CircleCI
+                  OIDC provider, CI roles + permissions boundary (docs/runbooks/bootstrap.md)
+infra/live        the application, one root module for every environment:
+                  env/<env>.tfvars + backends/<env>.hcl select staging or prod
+```
+
+On every branch CircleCI runs the tests, builds once (esbuild bundles + Vite site) and runs
+`terraform plan` with a read-only role. On `main` it then applies that saved plan with the
+staging deploy role, uploads the site and its `config.json`, and runs a smoke test
+(`scripts/smoke.mjs`) against the live endpoints. CI authenticates with OIDC: there are no
+AWS access keys anywhere ([ADR 0005](docs/adr/0005-oidc-for-ci.md)).
+
+To plan locally as an admin:
+
+```sh
+aws sso login --profile xmas-quiz-typescript
+npm run build -w @xmas-quiz/backend
+cd infra/live
+terraform init -backend-config=backends/staging.hcl -backend-config="bucket=<state bucket>"
+terraform plan -var-file=env/staging.tfvars -lock=false
+```
+
+One value is set by hand, outside Terraform: the host passphrase hash
+([docs/runbooks/host-passphrase.md](docs/runbooks/host-passphrase.md)).
+
+_End-to-end tests, prod and the cost estimate are added in later phases._

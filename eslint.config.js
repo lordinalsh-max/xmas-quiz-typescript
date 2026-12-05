@@ -34,11 +34,17 @@ export default tseslint.config(
     },
   },
 
-  // Plain JS config files: no type information available, so turn off type-aware rules.
+  // Plain JS (config files, build and smoke-test scripts): no type information available,
+  // so turn off type-aware rules.
+  // (Spread is shallow: languageOptions must be merged, or disableTypeChecked's
+  // parserOptions are silently replaced.)
   {
-    files: ['**/*.js'],
+    files: ['**/*.js', '**/*.mjs'],
     ...tseslint.configs.disableTypeChecked,
-    languageOptions: { globals: globals.node },
+    languageOptions: {
+      ...tseslint.configs.disableTypeChecked.languageOptions,
+      globals: globals.node,
+    },
   },
 
   // Frontend: browser globals + React hooks rules.
