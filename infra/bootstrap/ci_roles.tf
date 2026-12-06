@@ -107,6 +107,29 @@ data "aws_iam_policy_document" "ci_deploy" {
     resources = ["*"]
   }
 
+  statement {
+    sid       = "AlarmTopic"
+    actions   = ["sns:*"]
+    resources = ["${local.arn_pfx}:sns:${var.region}:${local.account_id}:${var.project}-${each.key}-*"]
+  }
+  statement {
+    sid = "Alarms"
+    actions = [
+      "cloudwatch:PutMetricAlarm",
+      "cloudwatch:DeleteAlarms",
+      "cloudwatch:TagResource",
+      "cloudwatch:UntagResource",
+      "cloudwatch:ListTagsForResource",
+    ]
+    resources = ["${local.arn_pfx}:cloudwatch:${var.region}:${local.account_id}:alarm:${var.project}-${each.key}-*"]
+  }
+  statement {
+    # Read-only and can't be scoped to a resource.
+    sid       = "DescribeAlarms"
+    actions   = ["cloudwatch:DescribeAlarms"]
+    resources = ["*"]
+  }
+
   # --- Services whose ARNs use random IDs, so they can't be scoped by name. Mitigation: this
   # account holds no other APIs or distributions (see ADR 0005).
   statement {

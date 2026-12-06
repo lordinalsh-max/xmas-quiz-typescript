@@ -149,7 +149,7 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 
 0001 single-table · 0002 WebSocket vs polling · 0003 Lambda vs containers ·
 0004 two test runners · 0005 OIDC · 0006 host-driven timing · 0007 DynamoDB Local in CI ·
-0008 Terraform environments.
+0008 Terraform environments · 0009 TypeScript 6 · 0010 promotion to prod · 0011 alarms and budget.
 
 ## Phases
 

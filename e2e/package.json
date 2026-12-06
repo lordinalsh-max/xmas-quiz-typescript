@@ -1,0 +1,17 @@
+{
+  "name": "@xmas-quiz/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cypress end-to-end test: a host in the browser, players simulated over WebSockets",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "e2e": "cypress run",
+    "e2e:open": "cypress open"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "cypress": "^16.5.0",
+    "ws": "^8.23.1"
+  }
+}

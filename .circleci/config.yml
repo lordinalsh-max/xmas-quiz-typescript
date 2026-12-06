@@ -1,14 +1,17 @@
-# CircleCI pipeline — Phase 4:
-#   install → [lint+typecheck ∥ unit] → integration → build → plan (staging)
-#   → deploy staging (main only) → smoke test staging
-# Phase 6 adds: e2e against staging, manual approval, prod plan/deploy, prod smoke test.
+# CircleCI pipeline:
+#   install → [lint+typecheck ∥ unit] → integration → build → plan staging
+#   → (main only) deploy staging → [e2e staging ∥ smoke staging] → plan prod
+#   → hold for approval → deploy prod → smoke prod
 #
 # AWS access uses OIDC only (ADR 0005): each job exchanges CircleCI's short-lived signed token
 # for temporary role credentials. There are no AWS keys in CircleCI. The project needs three
-# NON-secret environment variables (Project Settings > Environment Variables):
+# these environment variables (Project Settings > Environment Variables):
 #   TF_STATE_BUCKET               Terraform state bucket (from infra/bootstrap outputs)
 #   AWS_ROLE_ARN_PLAN             read-only role for terraform plan on any branch
-#   AWS_ROLE_ARN_DEPLOY_STAGING   deploy role, which only trusts main of this repository
+#   AWS_ROLE_ARN_DEPLOY_STAGING   deploy roles, which only trust main of this repository
+#   AWS_ROLE_ARN_DEPLOY_PROD
+#   TF_VAR_alarm_email            where alarm emails go (private, but not a credential)
+#   E2E_HOST_PASSPHRASE           SECRET: staging host passphrase, for the e2e test only
 version: 2.1
 
 orbs:
@@ -25,6 +28,15 @@ executors:
       CI: 'true'
       AWS_REGION: eu-west-2
       AWS_DEFAULT_REGION: eu-west-2
+      # npm ci would download Cypress's ~500 MB browser binary in every job; only the e2e
+      # job installs it, from its own cache.
+      CYPRESS_INSTALL_BINARY: '0'
+  browsers:
+    docker:
+      - image: cimg/node:26.14-browsers # Chrome plus the libraries Cypress's Electron needs
+    resource_class: medium
+    environment:
+      CI: 'true'
 
 commands:
   assume-aws-role:
@@ -189,8 +201,9 @@ jobs:
           name: terraform plan (<< parameters.environment >>)
           working_directory: infra/live
           command: |
-            terraform plan -input=false -var-file=env/<< parameters.environment >>.tfvars -out=tfplan
-            terraform show -no-color tfplan > plan.txt
+            terraform plan -input=false -var-file=env/<< parameters.environment >>.tfvars \
+              -out=tfplan-<< parameters.environment >>
+            terraform show -no-color tfplan-<< parameters.environment >> > plan.txt
       - store_artifacts:
           path: infra/live/plan.txt
           destination: terraform-plan-<< parameters.environment >>.txt
@@ -198,7 +211,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - infra/live/tfplan
+            - infra/live/tfplan-<< parameters.environment >>
             - infra/live/.build
 
   deploy:
@@ -221,7 +234,7 @@ jobs:
           name: terraform apply (saved plan)
           working_directory: infra/live
           command: |
-            terraform apply -input=false tfplan
+            terraform apply -input=false tfplan-<< parameters.environment >>
             terraform output -json > ../../tf-outputs.json
       - run:
           name: Publish the site and its runtime config
@@ -241,10 +254,11 @@ jobs:
               --cache-control "no-cache" --content-type "application/json"
             aws cloudfront create-invalidation --distribution-id "$distribution" \
               --paths /index.html /config.json --query Invalidation.Id --output text
+            cp tf-outputs.json "tf-outputs-<< parameters.environment >>.json"
       - persist_to_workspace:
           root: .
           paths:
-            - tf-outputs.json
+            - tf-outputs-<< parameters.environment >>.json
 
   smoke-test:
     executor: node
@@ -257,7 +271,39 @@ jobs:
           at: .
       - run:
           name: Smoke test << parameters.environment >>
-          command: node scripts/smoke.mjs tf-outputs.json
+          command: node scripts/smoke.mjs tf-outputs-<< parameters.environment >>.json
+
+  e2e:
+    executor: browsers
+    parameters:
+      environment:
+        type: string
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - restore_cache:
+          keys:
+            - cypress-v1-{{ checksum "package-lock.json" }}
+      - run:
+          name: Install the Cypress binary (cached)
+          command: npx cypress install && npx cypress verify
+      - save_cache:
+          key: cypress-v1-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.cache/Cypress
+      - run:
+          name: Cypress against << parameters.environment >>
+          working_directory: e2e
+          command: |
+            export CYPRESS_BASE_URL=$(jq -r .site_url.value ../tf-outputs-<< parameters.environment >>.json)
+            : "${E2E_HOST_PASSPHRASE:?E2E_HOST_PASSPHRASE is not set in project settings}"
+            npx cypress run --browser chrome
+      - store_test_results:
+          path: reports/junit
+      - store_artifacts:
+          path: e2e/cypress/screenshots
+          destination: cypress-screenshots
 
 workflows:
   ci:
@@ -290,6 +336,44 @@ workflows:
           name: smoke-staging
           environment: staging
           requires: [deploy-staging]
+          filters:
+            branches:
+              only: main
+      - e2e:
+          name: e2e-staging
+          environment: staging
+          requires: [deploy-staging]
+          filters:
+            branches:
+              only: main
+      # Prod: plan first so the approver can read exactly what will change (the plan is an
+      # artifact of this job), then a person clicks Approve, then that saved plan is applied.
+      - terraform-plan:
+          name: plan-prod
+          environment: prod
+          role_arn_env_var: AWS_ROLE_ARN_PLAN
+          requires: [e2e-staging, smoke-staging]
+          filters:
+            branches:
+              only: main
+      - hold-prod:
+          type: approval
+          requires: [plan-prod]
+          filters:
+            branches:
+              only: main
+      - deploy:
+          name: deploy-prod
+          environment: prod
+          role_arn_env_var: AWS_ROLE_ARN_DEPLOY_PROD
+          requires: [hold-prod]
+          filters:
+            branches:
+              only: main
+      - smoke-test:
+          name: smoke-prod
+          environment: prod
+          requires: [deploy-prod]
           filters:
             branches:
               only: main

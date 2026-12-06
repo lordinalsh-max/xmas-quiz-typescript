@@ -26,3 +26,7 @@ output "host_key_parameter" {
   description = "Set this SSM parameter by hand: docs/runbooks/host-passphrase.md"
   value       = local.host_key_parameter
 }
+
+output "alarm_topic_arn" {
+  value = aws_sns_topic.alarms.arn
+}

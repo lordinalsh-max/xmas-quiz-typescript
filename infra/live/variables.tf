@@ -69,3 +69,16 @@ variable "point_in_time_recovery" {
   type        = bool
   default     = false
 }
+
+variable "alarms_enabled" {
+  description = "Create the CloudWatch alarms (billed per metric: off for staging, on for prod)."
+  type        = bool
+  default     = true
+}
+
+variable "alarm_email" {
+  description = "Where alarm emails go. Private: supplied as TF_VAR_alarm_email, never committed."
+  type        = string
+  default     = null
+  nullable    = true
+}

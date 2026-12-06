@@ -4,7 +4,8 @@
 It creates the Terraform state bucket, the CircleCI OIDC identity provider, the CI roles and
 their permissions boundary, and API Gateway's account-wide CloudWatch logging role.
 
-Applied 2026-12-05 (17 resources).
+Applied 2026-12-05 (17 resources). Phase 6 adds the prod deploy role, alarm permissions for
+both deploy roles and the account budget.
 
 ## First apply (chicken and egg)
 
@@ -30,18 +31,31 @@ rm -f terraform.tfstate terraform.tfstate.backup bootstrap.tfplan
 
 ## Wire up CircleCI
 
-In CircleCI → Project Settings → Environment Variables, add (none are secrets):
+In CircleCI → Project Settings → Environment Variables, add:
 
-| Name                          | Value (from `terraform output`)  |
-| ----------------------------- | -------------------------------- |
-| `TF_STATE_BUCKET`             | `state_bucket`                   |
-| `AWS_ROLE_ARN_PLAN`           | `ci_plan_role_arn`               |
-| `AWS_ROLE_ARN_DEPLOY_STAGING` | `ci_deploy_role_arns["staging"]` |
+| Name                          | Value                                                         |
+| ----------------------------- | ------------------------------------------------------------- |
+| `TF_STATE_BUCKET`             | `terraform output state_bucket`                               |
+| `AWS_ROLE_ARN_PLAN`           | `terraform output ci_plan_role_arn`                           |
+| `AWS_ROLE_ARN_DEPLOY_STAGING` | `ci_deploy_role_arns["staging"]`                              |
+| `AWS_ROLE_ARN_DEPLOY_PROD`    | `ci_deploy_role_arns["prod"]`                                 |
+| `TF_VAR_alarm_email`          | the address for alarm emails (private, so not committed)      |
+| `E2E_HOST_PASSPHRASE`         | **secret**: the staging host passphrase, used by Cypress only |
+
+CircleCI masks environment variable values in job output. The prod passphrase is never given
+to CI.
 
 ## Later changes
 
 Edit, then `terraform plan` / `terraform apply` as an admin with the S3 backend
-(`-backend-config="bucket=…"` on init). To add prod, add `"prod"` to `var.environments`.
+(`-backend-config="bucket=…"` on init).
+
+The budget's email address is private, so it goes in an untracked file
+(`infra/**/*.auto.tfvars` is gitignored), which Terraform loads automatically:
+
+```sh
+echo 'budget_email = "you@example.com"' > infra/bootstrap/private.auto.tfvars
+```
 
 ## Verifying the deploy role
 

@@ -42,7 +42,20 @@ variable "deploy_branch" {
 }
 
 variable "environments" {
-  description = "Environments that get a CI deploy role (prod is added in Phase 6)."
+  description = "Environments that get a CI deploy role."
   type        = set(string)
-  default     = ["staging"]
+  default     = ["staging", "prod"]
+}
+
+variable "monthly_budget_usd" {
+  description = "AWS Budgets alert threshold for the whole account, in USD."
+  type        = number
+  default     = 5
+}
+
+variable "budget_email" {
+  description = "Who gets budget alerts. Private: put it in an untracked *.auto.tfvars file."
+  type        = string
+  default     = null
+  nullable    = true
 }

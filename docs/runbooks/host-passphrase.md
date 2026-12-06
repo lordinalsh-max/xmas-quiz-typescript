@@ -34,6 +34,11 @@ aws ssm put-parameter --profile xmas-quiz-typescript --region eu-west-2 `
 Remove-Variable secure, plain, bytes, hash
 ```
 
+For prod, change `staging` to `prod` in the parameter name. Use a **different** passphrase
+for each: the staging one is also stored in CircleCI (`E2E_HOST_PASSPHRASE`) so the e2e test
+can host a game, while the prod one only ever lives in your password manager. After changing
+the staging passphrase, update that CircleCI variable too.
+
 Warm Lambdas cache the hash for up to five minutes, so a rotation takes effect within that
 time.
 
