@@ -18,6 +18,7 @@ orbs:
   node: circleci/node@7.3.0 # npm ci with a cache keyed on package-lock.json
   aws-cli: circleci/aws-cli@5.5.0 # installs the AWS CLI
   terraform: circleci/terraform@3.7.0 # installs Terraform
+  browser-tools: circleci/browser-tools@2.4.3 # installs Chrome for Cypress
 
 executors:
   node:
@@ -33,7 +34,9 @@ executors:
       CYPRESS_INSTALL_BINARY: '0'
   browsers:
     docker:
-      - image: cimg/node:26.14-browsers # Chrome plus the libraries Cypress's Electron needs
+      # The -browsers variant has the libraries and Xvfb a browser needs; Chrome itself is no
+      # longer preinstalled, so the e2e job installs the latest stable with browser-tools.
+      - image: cimg/node:26.14-browsers
     resource_class: medium
     environment:
       CI: 'true'
@@ -282,6 +285,7 @@ jobs:
       - checkout
       - attach_workspace:
           at: .
+      - browser-tools/install_chrome
       - restore_cache:
           keys:
             - cypress-v1-{{ checksum "package-lock.json" }}
