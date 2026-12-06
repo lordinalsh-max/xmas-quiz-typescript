@@ -68,6 +68,21 @@ export type GamePhaseName =
   | 'SCOREBOARD'
   | 'FINISHED';
 
+/**
+ * Which host commands are legal in each phase. The backend's state machine is the authority;
+ * this table lets the host screen show only the buttons that will work, and a backend test
+ * (gameState.test.ts) fails if the two ever disagree.
+ */
+export const LEGAL_HOST_COMMANDS: Readonly<Record<GamePhaseName, readonly HostCommand[]>> = {
+  LOBBY: ['startGame', 'endGame'],
+  ROUND_INTRO: ['openQuestion', 'endGame'],
+  QUESTION_OPEN: ['closeQuestion', 'revealAnswer', 'endGame'],
+  QUESTION_CLOSED: ['revealAnswer', 'endGame'],
+  ANSWER_REVEALED: ['showScoreboard', 'next', 'endGame'],
+  SCOREBOARD: ['next', 'endGame'],
+  FINISHED: [],
+};
+
 export interface PublicPlayer {
   readonly playerId: string;
   readonly name: string;
@@ -110,7 +125,22 @@ export type ErrorCode =
   | 'INTERNAL';
 
 export type ServerMessage =
-  | { readonly type: 'game.state'; readonly state: PublicGameState; readonly serverNow: number }
+  | {
+      readonly type: 'game.state';
+      readonly state: PublicGameState;
+      readonly serverNow: number;
+      /**
+       * Sent per connection, so a (re)connecting client can redraw everything it missed:
+       * the revealed answer and, for a player, their own result...
+       */
+      readonly reveal?: {
+        readonly questionIndex: number;
+        readonly correctAnswer: string;
+        readonly you?: { readonly correct: boolean; readonly points: number };
+      };
+      /** ...and whether this player has already answered the current question. */
+      readonly yourAnswer?: { readonly questionIndex: number };
+    }
   | { readonly type: 'lobby.playerJoined'; readonly player: PublicPlayer }
   | {
       readonly type: 'round.started';

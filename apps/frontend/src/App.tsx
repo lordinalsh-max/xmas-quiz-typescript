@@ -1,17 +1,29 @@
-/** Phase 1 placeholder: proves the toolchain end to end. Real screens arrive in Phase 5. */
+import { Route, Routes } from 'react-router';
+import { Page } from './components/common.tsx';
+import { HomePage } from './pages/HomePage.tsx';
+import { JoinPage } from './pages/JoinPage.tsx';
+import { PlayPage } from './pages/PlayPage.tsx';
+import { HostGamePage } from './pages/host/HostGamePage.tsx';
+import { HostPage } from './pages/host/HostPage.tsx';
+import { QuizEditorPage } from './pages/host/QuizEditorPage.tsx';
+
 export function App() {
   return (
-    <main className="page">
-      <h1>🎄 Christmas Quiz</h1>
-      <p className="lead">Grab your phone and get ready!</p>
-      <nav className="actions" aria-label="Start">
-        <a className="button button--primary" href="/join">
-          Join a game
-        </a>
-        <a className="button" href="/host">
-          Host a quiz
-        </a>
-      </nav>
-    </main>
+    <Routes>
+      <Route path="/" element={<HomePage />} />
+      <Route path="/join" element={<JoinPage />} />
+      <Route path="/play" element={<PlayPage />} />
+      <Route path="/host" element={<HostPage />} />
+      <Route path="/host/quizzes/new" element={<QuizEditorPage />} />
+      <Route path="/host/game/:gameId" element={<HostGamePage />} />
+      <Route
+        path="*"
+        element={
+          <Page title="Page not found">
+            <p className="lead">That page doesn&rsquo;t exist.</p>
+          </Page>
+        }
+      />
+    </Routes>
   );
 }

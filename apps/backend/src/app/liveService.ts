@@ -10,7 +10,7 @@ import {
 import type { Connection, GameMeta } from '../data/items.ts';
 import { correctAnswerText } from '../domain/answerMatching.ts';
 import { scoreQuestion, validateSubmission, type AnswerResult } from '../domain/answers.ts';
-import { layoutOf, transition } from '../domain/gameState.ts';
+import { currentQuestionIndex, layoutOf, transition } from '../domain/gameState.ts';
 import { questionAt, toPublicQuestion } from '../domain/quizNavigation.ts';
 import { err, ok, type Result } from '../domain/result.ts';
 import { podium, rankStandings } from '../domain/scoring.ts';
@@ -118,17 +118,42 @@ export class LiveService {
 
   // ---------------------------------------------------------------- sync
 
+  /**
+   * The full picture for one connection — enough to redraw the screen after a reconnect,
+   * including what was sent while the phone was asleep: the revealed answer, the player's own
+   * result, and whether they already answered the current question.
+   */
   private async sendState(connection: Connection): Promise<void> {
     const game = await this.load(connection);
     if (!game) return;
-    const [players, connections] = await Promise.all([
+    const state = game.meta.state;
+    const questionIndex = currentQuestionIndex(state);
+    const [players, connections, mine] = await Promise.all([
       this.deps.games.listPlayers(connection.gameId),
       this.deps.games.listConnections(connection.gameId),
+      connection.role === 'player' && questionIndex !== null
+        ? this.deps.games.getAnswer(connection.gameId, questionIndex, connection.playerId)
+        : Promise.resolve(null),
     ]);
+
+    const entry = questionIndex === null ? null : questionAt(game.quiz, questionIndex);
+    const reveal =
+      state.phase === 'ANSWER_REVEALED' && entry
+        ? {
+            questionIndex: state.questionIndex,
+            correctAnswer: correctAnswerText(entry.question),
+            ...(connection.role === 'player'
+              ? { you: { correct: mine?.correct ?? false, points: mine?.points ?? 0 } }
+              : {}),
+          }
+        : null;
+
     await this.reply(connection, {
       type: 'game.state',
       state: toPublicGameState(game.meta, game.quiz, players, connections),
       serverNow: this.deps.clock.now(),
+      ...(reveal ? { reveal } : {}),
+      ...(mine ? { yourAnswer: { questionIndex: mine.questionIndex } } : {}),
     });
   }
 

@@ -399,3 +399,68 @@ describe('disconnects', () => {
     expect(h.broadcaster.only('nan-new-phone', 'game.state').state.phase).toBe('LOBBY');
   });
 });
+
+describe('resync after a phone sleeps (game.state carries what was missed)', () => {
+  /** Simulates a phone waking up: a new connection with the same credentials, then sync. */
+  async function rejoin(gameId: string, player: JoinGameResponse, connectionId: string) {
+    await connect(
+      wsConnectEvent(connectionId, {
+        role: 'player',
+        gameId,
+        playerId: player.playerId,
+        token: player.playerToken,
+      }),
+    );
+    await message(wsEvent(connectionId, { type: 'sync' }));
+    return h.broadcaster.only(connectionId, 'game.state');
+  }
+
+  it('tells a player who answered before sleeping that their answer is in', async () => {
+    const { game, nan } = await setUpLobby();
+    const t0 = h.clock.time;
+    await command(ids().host, 'startGame', t0);
+    await command(ids().host, 'openQuestion', t0);
+    await answer(ids().nan, 0, { kind: 'choice', choiceIndex: 1 }, t0 + 1_000);
+    await disconnect(wsEvent(ids().nan));
+
+    const state = await rejoin(game.gameId, nan, 'nan-awake');
+    expect(state.state.phase).toBe('QUESTION_OPEN');
+    expect(state.yourAnswer).toEqual({ questionIndex: 0 });
+    expect(state.reveal).toBeUndefined();
+  });
+
+  it('does not claim an answer for a player who has not answered', async () => {
+    const { game, dad } = await setUpLobby();
+    await command(ids().host, 'startGame', 0);
+    await command(ids().host, 'openQuestion', 0);
+    const state = await rejoin(game.gameId, dad, 'dad-awake');
+    expect(state.yourAnswer).toBeUndefined();
+  });
+
+  it('gives a player who slept through the reveal the answer and their own result', async () => {
+    const { game, nan, dad } = await setUpLobby();
+    const t0 = h.clock.time;
+    await command(ids().host, 'startGame', t0);
+    await command(ids().host, 'openQuestion', t0);
+    await answer(ids().nan, 0, { kind: 'choice', choiceIndex: 1 }, t0 + 5_000);
+    await disconnect(wsEvent(ids().nan));
+    await disconnect(wsEvent(ids().dad));
+    await command(ids().host, 'revealAnswer', t0 + 25_000);
+
+    const nanState = await rejoin(game.gameId, nan, 'nan-awake');
+    expect(nanState.reveal).toEqual({
+      questionIndex: 0,
+      correctAnswer: 'Rudolph',
+      you: { correct: true, points: 1375 },
+    });
+    // Dad never answered: told so, rather than left guessing.
+    const dadState = await rejoin(game.gameId, dad, 'dad-awake');
+    expect(dadState.reveal?.you).toEqual({ correct: false, points: 0 });
+    expect(dadState.yourAnswer).toBeUndefined();
+
+    // The host gets the answer but no personal result.
+    await message(wsEvent(ids().host, { type: 'sync' }));
+    const hostState = h.broadcaster.only(ids().host, 'game.state');
+    expect(hostState.reveal).toEqual({ questionIndex: 0, correctAnswer: 'Rudolph' });
+  });
+});

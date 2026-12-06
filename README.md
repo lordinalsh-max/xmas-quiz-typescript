@@ -7,7 +7,8 @@ against the clock, and a live scoreboard leads to a final podium.
 Built as a hands-on serverless TypeScript project: AWS Lambda, API Gateway (HTTP + WebSocket),
 DynamoDB single-table design, React + Vite, Terraform and CircleCI.
 
-> **Status:** Phase 4 of 7 — Terraform for staging, deployed from CircleCI with OIDC.
+> **Status:** Phase 5 of 7 — the React app: join, play, host and quiz editor, with automatic
+> reconnect, tested with Jest + React Testing Library.
 > See [docs/plan.md](docs/plan.md) for the full architecture and roadmap, and
 > [docs/adr/](docs/adr/) for design decisions.
 
@@ -27,12 +28,37 @@ docs/             plan, ADRs, guides
 - Docker Desktop (integration tests, from Phase 3)
 - Terraform ≥ 1.10 and the AWS CLI (deployment, from Phase 4)
 
-## Getting started
+## Running it locally
+
+The whole app runs on your machine: the **same Lambda handlers** behind a small Node server
+(`apps/backend/src/local/server.ts`) that plays API Gateway's role over plain HTTP and
+WebSocket, against DynamoDB Local.
 
 ```sh
 npm ci
-npm run dev -w @xmas-quiz/frontend   # http://localhost:5173
+npm run db:up            # DynamoDB Local in Docker (port 8000)
+npm run dev:backend      # API on http://localhost:3001, WebSocket on ws://localhost:3001/ws
+npm run dev:frontend     # app on http://localhost:5173
 ```
+
+Then open http://localhost:5173/host, unlock with the local passphrase
+`local-dev-passphrase` (set `HOST_PASSPHRASE` to change it), load the example quiz and start a
+game. Join from another browser tab or a phone on the same network (`npm run dev:frontend --
+--host`). On Windows PowerShell, if `npm` is blocked by the execution policy, use `npm.cmd`.
+
+Useful settings for the local server: `WS_IDLE_TIMEOUT_MS` (API Gateway closes idle sockets
+after 10 minutes; set it lower to reproduce that locally) and `PORT`. To point the UI at
+staging instead, set `XMAS_HTTP_API_URL` and `XMAS_WS_URL` before `npm run dev:frontend`.
+
+## How the app behaves
+
+- **Players** join at `/join` with a 5-letter code and a name, and follow the host on `/play`.
+- **The host** unlocks with the passphrase at `/host`, creates quizzes (or loads the example),
+  starts a game and runs it from a TV-friendly screen that only shows the moves allowed next.
+- **Phones sleep, Wi-Fi drops.** The client reconnects with backoff (immediately when the tab
+  becomes visible or the device comes back online) and asks for a full `game.state`. That
+  snapshot includes anything missed while away — the revealed answer, your own result, and
+  whether your answer was already recorded — so a reconnect never loses anything.
 
 ## Checks and tests
 
@@ -43,6 +69,15 @@ npm run dev -w @xmas-quiz/frontend   # http://localhost:5173
 | `npm run typecheck`    | `tsc` in every workspace                           |
 | `npm run test:unit`    | Vitest (backend, shared) and Jest + RTL (frontend) |
 | `npm run check`        | All of the above, in CI order                      |
+
+### Frontend tests (Jest + React Testing Library)
+
+`apps/frontend` tests render whole pages through the real router, with fakes behind a small
+services context (API client, live connection, session storage, clock). They query the page
+the way a person or screen reader would — by role, label and visible text — and drive it with
+`user-event`. A `FakeConnection` lets a test push server messages in and inspect what the UI
+sent. React Router 8 ships only ES modules, so Jest compiles it with SWC
+(`apps/frontend/test/swcTransform.cjs` explains a one-line patch).
 
 ### Integration tests
 

@@ -80,6 +80,13 @@ export const AnswerItemSchema = z.object({
 });
 export type AnswerItem = z.infer<typeof AnswerItemSchema>;
 
+/** An answer as stored after the reveal transaction has marked it. */
+export const MarkedAnswerItemSchema = AnswerItemSchema.extend({
+  correct: z.boolean().optional(),
+  points: z.number().optional(),
+});
+export type MarkedAnswerItem = z.infer<typeof MarkedAnswerItemSchema>;
+
 export const ConnectionItemSchema = z.discriminatedUnion('role', [
   z.object({
     role: z.literal('host'),

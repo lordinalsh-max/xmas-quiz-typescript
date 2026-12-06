@@ -8,7 +8,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test:unit": "vitest run --project unit --coverage",
     "test:integration": "vitest run --project integration",
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "dev": "tsx watch src/local/server.ts"
   },
   "dependencies": {
     "@aws-lambda-powertools/logger": "^2.37.0",
@@ -21,8 +22,11 @@
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.164",
+    "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
-    "vitest": "^5.1.2"
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.1"
   }
 }

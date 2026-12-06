@@ -1,10 +1,23 @@
-/* Festive but accessible: large type, big touch targets, WCAG AA+ contrast. */
+/*
+ * Festive but accessible: large type, big touch targets, WCAG AA+ contrast everywhere.
+ * Answer colours are never the only signal — each choice also has its text and a shape.
+ */
 :root {
   --bg: #0b3d2e; /* deep pine */
+  --bg-raised: #134d3b;
   --fg: #ffffff;
-  --accent: #ffd166; /* warm gold — 10.9:1 against --bg */
-  --danger: #ff6b6b;
+  --muted: #d7eadf; /* 11:1 on --bg */
+  --accent: #ffd166; /* warm gold — 10.9:1 on --bg */
+  --good: #8ef0a8;
+  --danger: #ffb3b3; /* light red: 8.6:1 on --bg */
   --radius: 14px;
+  /* Answer colours: all paired with near-black text at ≥ 7:1 contrast. */
+  --choice-0: #ff8a80;
+  --choice-1: #82b1ff;
+  --choice-2: #ffd166;
+  --choice-3: #b9f6ca;
+  --choice-4: #ea80fc;
+  --choice-5: #ffccbc;
   font-family:
     system-ui,
     -apple-system,
@@ -28,20 +41,41 @@ body {
 }
 
 .page {
-  max-width: 40rem;
+  max-width: 44rem;
   margin: 0 auto;
-  padding: 2rem 1rem;
+  padding: 1.5rem 1rem 3rem;
   text-align: center;
 }
 
 h1 {
-  font-size: 2.5rem;
-  margin: 0 0 0.5rem;
+  font-size: 2.25rem;
+  line-height: 1.2;
+  margin: 0 0 0.75rem;
 }
 
 .lead {
   font-size: 1.25rem;
 }
+
+.small {
+  font-size: 0.9rem;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+a {
+  color: var(--accent);
+}
+
+.eyebrow {
+  margin: 0 0 0.25rem;
+  color: var(--muted);
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* ---------------------------------------------------------------- buttons */
 
 .actions {
   display: grid;
@@ -49,16 +83,28 @@ h1 {
   margin-top: 2rem;
 }
 
+.actions--inline {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
 .button {
   display: block;
+  width: 100%;
   min-height: 64px;
   padding: 1rem;
   border: 3px solid var(--fg);
   border-radius: var(--radius);
+  background: transparent;
   color: var(--fg);
+  font: inherit;
   font-size: 1.25rem;
   font-weight: 700;
   text-decoration: none;
+  cursor: pointer;
 }
 
 .button--primary {
@@ -67,7 +113,357 @@ h1 {
   color: #1a1a1a;
 }
 
-.button:focus-visible {
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0.75rem;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+:focus-visible {
   outline: 4px solid var(--accent);
   outline-offset: 4px;
+}
+
+/* ------------------------------------------------------------------ forms */
+
+.form {
+  display: grid;
+  gap: 1.25rem;
+  text-align: left;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+  text-align: left;
+  margin: 0.75rem 0;
+}
+
+.field--narrow {
+  max-width: 14rem;
+}
+
+.field__label {
+  font-weight: 700;
+}
+
+.field__input {
+  width: 100%;
+  min-height: 56px;
+  padding: 0.6rem 0.8rem;
+  border: 3px solid var(--muted);
+  border-radius: var(--radius);
+  background: #ffffff;
+  color: #111111;
+  font: inherit;
+  font-size: 1.25rem;
+}
+
+.field__input--code {
+  text-transform: uppercase;
+  letter-spacing: 0.3em;
+  font-size: 2rem;
+  text-align: center;
+}
+
+.field__input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.field__error {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------- banners */
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius);
+  font-weight: 700;
+  text-align: left;
+}
+
+.banner ul {
+  margin: 0;
+}
+
+.banner--warning {
+  background: var(--accent);
+  color: #1a1a1a;
+}
+
+.banner--error {
+  background: #3d0b0b;
+  border: 3px solid var(--danger);
+  color: var(--fg);
+}
+
+/* ------------------------------------------------------------------- game */
+
+.stage {
+  margin: 1.5rem 0;
+}
+
+.question {
+  font-size: 2rem;
+}
+
+.choices {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 640px) {
+  .choices {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.choice {
+  min-height: 80px;
+  border-color: transparent;
+  color: #111111;
+  font-size: 1.35rem;
+}
+
+/* A shape before each choice, so colour isn't the only difference. */
+.choice::before {
+  margin-right: 0.5rem;
+}
+.choice--0 {
+  background: var(--choice-0);
+}
+.choice--0::before {
+  content: '▲';
+}
+.choice--1 {
+  background: var(--choice-1);
+}
+.choice--1::before {
+  content: '◆';
+}
+.choice--2 {
+  background: var(--choice-2);
+}
+.choice--2::before {
+  content: '●';
+}
+.choice--3 {
+  background: var(--choice-3);
+}
+.choice--3::before {
+  content: '■';
+}
+.choice--4 {
+  background: var(--choice-4);
+}
+.choice--4::before {
+  content: '★';
+}
+.choice--5 {
+  background: var(--choice-5);
+}
+.choice--5::before {
+  content: '✚';
+}
+
+.choices--display .choice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  border-radius: var(--radius);
+  font-weight: 700;
+}
+
+.choice--correct {
+  outline: 6px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.locked {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--good);
+}
+
+.result {
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+
+.result--good {
+  color: var(--good);
+}
+
+.result--bad {
+  color: var(--danger);
+}
+
+.countdown {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem auto;
+  max-width: 24rem;
+}
+
+.countdown__number {
+  font-size: 3rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.countdown__bar {
+  display: block;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+
+.countdown__fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+
+.standings {
+  margin: 1rem auto;
+  padding: 0;
+  max-width: 30rem;
+  list-style: none;
+}
+
+.standings__row {
+  display: grid;
+  grid-template-columns: 3rem 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.4rem;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  font-size: 1.25rem;
+  text-align: left;
+}
+
+.standings__row--me {
+  outline: 3px solid var(--accent);
+}
+
+.standings__score {
+  font-weight: 800;
+}
+
+/* ------------------------------------------------------------------- host */
+
+.host-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+  font-size: 1.25rem;
+}
+
+.join-code {
+  font-size: 2.5rem;
+  font-weight: 800;
+  letter-spacing: 0.25em;
+  color: var(--accent);
+}
+
+.host-controls {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.player-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.player-chip {
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  font-weight: 700;
+}
+
+.quiz-list {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.quiz-list__item {
+  display: grid;
+  grid-template-columns: 1fr minmax(10rem, auto);
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem;
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+
+.round,
+.question-editor {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 2px solid var(--muted);
+  border-radius: var(--radius);
+  text-align: left;
+}
+
+.round > legend,
+.question-editor > legend {
+  padding: 0 0.5rem;
+  font-weight: 800;
+}
+
+.choice-editor {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.4rem 0;
+}
+
+.choice-editor input[type='radio'] {
+  width: 28px;
+  height: 28px;
 }

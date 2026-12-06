@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOST_COMMANDS, type HostCommand } from '@xmas-quiz/shared';
+import { HOST_COMMANDS, LEGAL_HOST_COMMANDS, type HostCommand } from '@xmas-quiz/shared';
 import {
   allowedCommands,
   currentQuestionIndex,
@@ -154,16 +154,9 @@ describe('transition: details', () => {
 });
 
 describe('transition: illegal moves', () => {
-  // The full legality table. Anything not listed for a phase must be rejected.
-  const legal: Record<GameState['phase'], readonly HostCommand[]> = {
-    LOBBY: ['startGame', 'endGame'],
-    ROUND_INTRO: ['openQuestion', 'endGame'],
-    QUESTION_OPEN: ['closeQuestion', 'revealAnswer', 'endGame'],
-    QUESTION_CLOSED: ['revealAnswer', 'endGame'],
-    ANSWER_REVEALED: ['showScoreboard', 'next', 'endGame'],
-    SCOREBOARD: ['next', 'endGame'],
-    FINISHED: [],
-  };
+  // The shared legality table the host screen uses. These tests prove it matches the real
+  // state machine exactly: anything not listed for a phase must be rejected.
+  const legal: Readonly<Record<GameState['phase'], readonly HostCommand[]>> = LEGAL_HOST_COMMANDS;
   const sample: Record<GameState['phase'], GameState> = {
     LOBBY: initialState,
     ROUND_INTRO: play(['startGame']),

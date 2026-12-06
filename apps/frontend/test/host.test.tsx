@@ -1,0 +1,253 @@
+import { describe, expect, it, jest } from '@jest/globals';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { PublicGameState, PublicQuestion } from '@xmas-quiz/shared';
+import { ApiRequestError } from '../src/api/client.ts';
+import { exampleQuiz } from '../src/host/exampleQuiz.ts';
+import { renderApp, type Harness } from './harness.tsx';
+
+const lobby: PublicGameState = {
+  gameId: 'g1',
+  joinCode: 'ACDEF',
+  quizTitle: 'Family Quiz',
+  phase: 'LOBBY',
+  roundIndex: null,
+  roundTitle: null,
+  totalQuestions: 3,
+  question: null,
+  deadline: null,
+  players: [{ playerId: 'p1', name: 'Nan', score: 0, connected: true }],
+};
+
+const question: PublicQuestion = {
+  kind: 'multipleChoice',
+  index: 0,
+  roundIndex: 0,
+  roundTitle: 'Films',
+  prompt: 'Which reindeer has a red nose?',
+  choices: ['Dasher', 'Rudolph'],
+  timeLimitSeconds: 20,
+};
+
+const controls = () => within(screen.getByRole('group', { name: 'Game controls' }));
+const buttonNames = () =>
+  controls()
+    .getAllByRole('button')
+    .map((b) => b.textContent);
+
+function hosting(h: Harness) {
+  h.session.setHostGame({ gameId: 'g1', hostToken: 'host-token', joinCode: 'ACDEF' });
+}
+
+describe('Host: unlock and quizzes', () => {
+  it('rejects a wrong passphrase', async () => {
+    const user = userEvent.setup();
+    renderApp('/host', ({ api }) => {
+      api.listQuizzes.mockRejectedValue(
+        new ApiRequestError(401, 'UNAUTHORISED', 'Host passphrase required.'),
+      );
+    });
+    await user.type(screen.getByLabelText('Host passphrase'), 'humbug');
+    await user.click(screen.getByRole('button', { name: 'Unlock' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("That passphrase isn't right.");
+  });
+
+  it('unlocks, lists quizzes and starts a game', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host', ({ api }) => {
+      api.listQuizzes.mockResolvedValue([
+        { quizId: 'q1', title: 'Family Quiz', questionCount: 7, createdAt: 1, updatedAt: 1 },
+      ]);
+      api.createGame.mockResolvedValue({
+        gameId: 'g1',
+        joinCode: 'ACDEF',
+        hostToken: 'host-token',
+      });
+    });
+    await user.type(screen.getByLabelText('Host passphrase'), 'mince-pies');
+    await user.click(screen.getByRole('button', { name: 'Unlock' }));
+
+    expect(await screen.findByText('Family Quiz')).toBeInTheDocument();
+    expect(h.session.getHostKey()).toBe('mince-pies');
+    await user.click(screen.getByRole('button', { name: 'Start game' }));
+
+    expect(h.api.createGame).toHaveBeenCalledWith('mince-pies', 'q1');
+    expect(h.session.getHostGame('g1')).toEqual({
+      gameId: 'g1',
+      hostToken: 'host-token',
+      joinCode: 'ACDEF',
+    });
+    expect(await screen.findByLabelText('Join code A C D E F')).toBeInTheDocument();
+    expect(h.connection().query).toEqual({ role: 'host', gameId: 'g1', token: 'host-token' });
+  });
+
+  it('fetches the quiz list once, not on every render', async () => {
+    const h = renderApp('/host', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.listQuizzes.mockResolvedValue([]);
+    });
+    expect(await screen.findByText(/no quizzes yet/i)).toBeInTheDocument();
+    expect(h.api.listQuizzes).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Host: running a game', () => {
+  it('explains when the game was started elsewhere', () => {
+    renderApp('/host/game/g1');
+    expect(screen.getByRole('heading', { name: 'Game not found here' })).toBeInTheDocument();
+  });
+
+  it('shows the join code and players, and only the commands legal in the lobby', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/game/g1', hosting);
+    h.connection().receive({ type: 'game.state', state: lobby, serverNow: 1_000_000 });
+
+    expect(screen.getByLabelText('Join code A C D E F')).toHaveTextContent('ACDEF');
+    expect(
+      within(screen.getByRole('list', { name: 'Players' })).getByText('Nan'),
+    ).toBeInTheDocument();
+    expect(buttonNames()).toEqual(['Start the quiz', 'End game']);
+
+    await user.click(controls().getByRole('button', { name: 'Start the quiz' }));
+    expect(h.connection().sent).toEqual([{ type: 'host.command', command: 'startGame' }]);
+  });
+
+  it('follows the game: question, progress, reveal, scores', () => {
+    const h = renderApp('/host/game/g1', hosting);
+    const conn = h.connection();
+    conn.receive({ type: 'game.state', state: lobby, serverNow: 1_000_000 });
+    conn.receive({ type: 'question.opened', question, deadline: 1_020_000, serverNow: 1_000_000 });
+
+    expect(screen.getByRole('heading', { name: question.prompt })).toBeInTheDocument();
+    expect(buttonNames()).toEqual(['Stop answers', 'Reveal the answer', 'End game']);
+    conn.receive({ type: 'answers.progress', answered: 1, total: 2 });
+    expect(screen.getByText('1 of 2 answered')).toBeInTheDocument();
+
+    conn.receive({ type: 'answer.revealed', questionIndex: 0, correctAnswer: 'Rudolph' });
+    expect(screen.getByText('Answer: Rudolph')).toBeInTheDocument();
+    expect(buttonNames()).toEqual(['Show scores', 'Skip scores', 'End game']);
+
+    conn.receive({
+      type: 'scoreboard.updated',
+      standings: [{ playerId: 'p1', name: 'Nan', score: 1375, rank: 1 }],
+    });
+    expect(screen.getByRole('heading', { name: 'Scores' })).toBeInTheDocument();
+    expect(buttonNames()).toEqual(['Next', 'End game']);
+  });
+
+  it('asks before ending the game', async () => {
+    const user = userEvent.setup();
+    const confirm = jest.spyOn(window, 'confirm');
+    const h = renderApp('/host/game/g1', hosting);
+    h.connection().receive({ type: 'game.state', state: lobby, serverNow: 1_000_000 });
+
+    confirm.mockReturnValueOnce(false);
+    await user.click(controls().getByRole('button', { name: 'End game' }));
+    expect(h.connection().sent).toEqual([]);
+
+    confirm.mockReturnValueOnce(true);
+    await user.click(controls().getByRole('button', { name: 'End game' }));
+    expect(h.connection().sent).toEqual([{ type: 'host.command', command: 'endGame' }]);
+    confirm.mockRestore();
+  });
+
+  it('disables controls while reconnecting', () => {
+    const h = renderApp('/host/game/g1', hosting);
+    h.connection().receive({ type: 'game.state', state: lobby, serverNow: 1_000_000 });
+    h.connection().status('reconnecting');
+    expect(controls().getByRole('button', { name: 'Start the quiz' })).toBeDisabled();
+  });
+});
+
+describe('Host: quiz editor', () => {
+  it('lists every problem instead of saving an incomplete quiz', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/quizzes/new', ({ session }) => session.setHostKey('mince-pies'));
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('title: Required');
+    expect(alert).toHaveTextContent('Round 1, question 1, prompt: Required');
+    expect(h.api.createQuiz).not.toHaveBeenCalled();
+  });
+
+  it('loads the example quiz and saves exactly that quiz', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.createQuiz.mockResolvedValue({
+        quizId: 'q1',
+        title: exampleQuiz.title,
+        questionCount: 7,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      api.listQuizzes.mockResolvedValue([]);
+    });
+    await user.click(screen.getByRole('button', { name: 'Load the example quiz' }));
+    expect(screen.getByLabelText('Quiz title')).toHaveValue(exampleQuiz.title);
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    expect(h.api.createQuiz).toHaveBeenCalledWith('mince-pies', exampleQuiz);
+    expect(await screen.findByRole('heading', { name: 'Your quizzes' })).toBeInTheDocument();
+  });
+
+  it('builds a free-text question from one accepted answer per line', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.createQuiz.mockResolvedValue({
+        quizId: 'q1',
+        title: 'T',
+        questionCount: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      api.listQuizzes.mockResolvedValue([]);
+    });
+    await user.type(screen.getByLabelText('Quiz title'), 'Mini quiz');
+    await user.type(screen.getByLabelText('Question'), 'Who wrote A Christmas Carol?');
+    await user.selectOptions(screen.getByLabelText('Type'), 'Type the answer');
+    await user.type(
+      screen.getByLabelText('Accepted answers (one per line)'),
+      'Charles Dickens{enter}Dickens{enter}',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    expect(h.api.createQuiz).toHaveBeenCalledWith('mince-pies', {
+      title: 'Mini quiz',
+      rounds: [
+        {
+          title: 'Round 1',
+          questions: [
+            {
+              kind: 'freeText',
+              prompt: 'Who wrote A Christmas Carol?',
+              acceptedAnswers: ['Charles Dickens', 'Dickens'],
+              timeLimitSeconds: 20,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('sends you to unlock first if host mode is locked', () => {
+    renderApp('/host/quizzes/new');
+    expect(screen.getByLabelText('Host passphrase')).toBeInTheDocument();
+  });
+});
+
+describe('Host: quiz list wording', () => {
+  it('says "1 question", not "1 questions"', async () => {
+    renderApp('/host', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.listQuizzes.mockResolvedValue([
+        { quizId: 'q1', title: 'Tiny', questionCount: 1, createdAt: 1, updatedAt: 1 },
+        { quizId: 'q2', title: 'Big', questionCount: 2, createdAt: 1, updatedAt: 1 },
+      ]);
+    });
+    expect(await screen.findByText('1 question')).toBeInTheDocument();
+    expect(screen.getByText('2 questions')).toBeInTheDocument();
+  });
+});

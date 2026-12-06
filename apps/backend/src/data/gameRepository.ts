@@ -17,12 +17,14 @@ import {
   AnswerItemSchema,
   ConnectionItemSchema,
   GameMetaSchema,
+  MarkedAnswerItemSchema,
   PlayerItemSchema,
   SnapshotSchema,
   parseItem,
   type AnswerItem,
   type Connection,
   type GameMeta,
+  type MarkedAnswerItem,
   type PlayerItem,
 } from './items.ts';
 import { gamePk, keys, skPrefix } from './keys.ts';
@@ -373,6 +375,22 @@ export class GameRepository {
   async listAnswers(gameId: string, questionIndex: number): Promise<AnswerItem[]> {
     const items = await this.queryPrefix(gameId, skPrefix.answersFor(questionIndex));
     return items.map((item) => parseItem(AnswerItemSchema, item, 'answer'));
+  }
+
+  /** One player's answer (with its mark, once revealed) — used to resync a reconnecting phone. */
+  async getAnswer(
+    gameId: string,
+    questionIndex: number,
+    playerId: string,
+  ): Promise<MarkedAnswerItem | null> {
+    const { Item } = await this.db.send(
+      new GetCommand({
+        TableName: this.tableName,
+        Key: keys.answer(gameId, questionIndex, playerId),
+        ConsistentRead: true,
+      }),
+    );
+    return Item ? parseItem(MarkedAnswerItemSchema, Item, 'answer') : null;
   }
 
   async countAnswers(gameId: string, questionIndex: number): Promise<number> {

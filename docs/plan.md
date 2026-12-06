@@ -121,6 +121,13 @@ Server → client: `game.state`, `lobby.playerJoined`, `round.started`, `questio
 `game.finished`, `pong`, `error`.
 `$connect` can't send messages, so the client sends `sync` after `open`.
 
+`game.state` is sent per connection and is a complete snapshot for redrawing the screen after a
+reconnect (added in Phase 5, after a browser test showed a phone that slept through a reveal
+came back to an empty result): besides the public state it carries `reveal` (the correct
+answer and, for a player, their own `correct`/`points`) and `yourAnswer` (this player already
+answered the current question). The host's buttons come from `LEGAL_HOST_COMMANDS` in
+`packages/shared`, which a backend test checks against the real state machine.
+
 ## Repo layout
 
 `apps/backend` (domain / data / ports / handlers / adapters / local), `apps/frontend`,
