@@ -119,7 +119,9 @@ Client → server: `sync`, `ping`, `player.submitAnswer`, `host.command`.
 Server → client: `game.state`, `lobby.playerJoined`, `round.started`, `question.opened`, `answer.ack`,
 `answers.progress`, `question.closed`, `answer.revealed`, `scoreboard.updated`,
 `game.finished`, `pong`, `error`.
-`$connect` can't send messages, so the client sends `sync` after `open`.
+`$connect` can't send messages, so the client sends `sync` after `open`. While connected the
+client sends `ping` every 60 s and replaces a socket that sends nothing back within 10 s
+(Phase 7, ADR 0012); `docs/debugging-with-wireshark.md` shows both failures it prevents.
 
 `game.state` is sent per connection and is a complete snapshot for redrawing the screen after a
 reconnect (added in Phase 5, after a browser test showed a phone that slept through a reveal
@@ -149,7 +151,8 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 
 0001 single-table · 0002 WebSocket vs polling · 0003 Lambda vs containers ·
 0004 two test runners · 0005 OIDC · 0006 host-driven timing · 0007 DynamoDB Local in CI ·
-0008 Terraform environments · 0009 TypeScript 6 · 0010 promotion to prod · 0011 alarms and budget.
+0008 Terraform environments · 0009 TypeScript 6 · 0010 promotion to prod · 0011 alarms and budget ·
+0012 application heartbeat.
 
 ## Phases
 

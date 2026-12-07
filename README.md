@@ -7,8 +7,9 @@ against the clock, and a live scoreboard leads to a final podium.
 Built as a hands-on serverless TypeScript project: AWS Lambda, API Gateway (HTTP + WebSocket),
 DynamoDB single-table design, React + Vite, Terraform and CircleCI.
 
-> **Status:** Phase 6 of 7 — staging and prod, a Cypress end-to-end test that plays a whole
-> game on staging before every prod release, a manual approval gate, alarms and a budget.
+> **Status:** all 7 phases done — staging and prod, a Cypress end-to-end test that plays a
+> whole game on staging before every prod release, a manual approval gate, alarms and a budget,
+> and a WebSocket heartbeat with a [Wireshark debugging guide](docs/debugging-with-wireshark.md).
 > See [docs/plan.md](docs/plan.md) for the full architecture and roadmap, and
 > [docs/adr/](docs/adr/) for design decisions.
 
@@ -62,6 +63,11 @@ staging instead, set `XMAS_HTTP_API_URL` and `XMAS_WS_URL` before `npm run dev:f
   becomes visible or the device comes back online) and asks for a full `game.state`. That
   snapshot includes anything missed while away — the revealed answer, your own result, and
   whether your answer was already recorded — so a reconnect never loses anything.
+- **Quiet phones stay connected.** API Gateway drops a WebSocket after 10 idle minutes, so the
+  client sends `ping` every minute; if nothing comes back within 10 s (a "half-open" socket
+  after a network switch) it reconnects. See
+  [docs/debugging-with-wireshark.md](docs/debugging-with-wireshark.md) for watching this on
+  the wire.
 
 ## Checks and tests
 
@@ -187,6 +193,7 @@ year with about 15 players. Not measured: check Cost Explorer after Christmas.
 
 **One game** (15 players, 30 questions): roughly 1,500 Lambda invocations, 5,000 WebSocket
 messages and connection-minutes in the low thousands, and a few thousand DynamoDB reads and
-writes — about one cent, much of it inside the free tier. Everything except the alarms
+writes, plus one heartbeat ping per phone per minute (about 1,400 more invocations for a
+90-minute game) — about one cent, much of it inside the free tier. Everything except the alarms
 scales to zero between games: there are no servers, NAT gateways or load balancers. Turning
 on staging alarms (`alarms_enabled = true`) would add about $1.90 a month.

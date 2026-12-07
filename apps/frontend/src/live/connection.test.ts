@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { ServerMessage } from '@xmas-quiz/shared';
 import {
+  HEARTBEAT_INTERVAL_MS,
+  HEARTBEAT_TIMEOUT_MS,
   ReconnectingConnection,
   connectUrl,
   parseServerMessage,
@@ -152,6 +154,83 @@ describe('ReconnectingConnection', () => {
     window.dispatchEvent(new Event('online'));
     jest.advanceTimersByTime(60_000);
     expect(FakeSocket.instances).toHaveLength(1);
+  });
+});
+
+describe('heartbeat', () => {
+  const PING = JSON.stringify({ type: 'ping' });
+  const pings = (s: FakeSocket) => s.sent.filter((m) => m === PING).length;
+
+  function setVisibility(state: DocumentVisibilityState) {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState'); // back to jsdom's own value
+  });
+
+  it('pings every minute while connected, well inside the 10-minute idle timeout', () => {
+    connect();
+    jest.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 3);
+    expect(pings(latest())).toBe(0); // not before the socket is open
+
+    latest().serverAccepts();
+    for (let i = 1; i <= 12; i += 1) {
+      jest.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+      latest().onmessage?.({ data: '{"type":"pong"}' });
+    }
+    expect(pings(latest())).toBe(12);
+    expect(FakeSocket.instances).toHaveLength(1); // answered every time: same socket
+  });
+
+  it('replaces a socket that stops answering (half-open after a network switch)', () => {
+    const { statuses } = connect();
+    const dead = latest();
+    dead.serverAccepts();
+
+    jest.advanceTimersByTime(HEARTBEAT_INTERVAL_MS); // ping, no reply, no close event
+    jest.advanceTimersByTime(HEARTBEAT_TIMEOUT_MS - 1);
+    expect(FakeSocket.instances).toHaveLength(1);
+    jest.advanceTimersByTime(1);
+    expect(dead.closeCode).toBe(4000);
+    expect(statuses.at(-1)).toBe('reconnecting');
+
+    jest.advanceTimersByTime(500); // shortest backoff
+    expect(FakeSocket.instances).toHaveLength(2);
+    latest().serverAccepts();
+    expect(latest().sent).toEqual([JSON.stringify({ type: 'sync' })]);
+
+    dead.onclose?.(); // the dead socket's close finally arrives: ignored
+    jest.advanceTimersByTime(15_000);
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it('treats any server message as a reply, not only pong', () => {
+    connect();
+    latest().serverAccepts();
+    jest.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+    latest().onmessage?.({ data: '{"type":"game.state"}' });
+    jest.advanceTimersByTime(HEARTBEAT_TIMEOUT_MS * 2);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it('checks the socket at once when the phone wakes up', () => {
+    connect();
+    latest().serverAccepts();
+    setVisibility('hidden');
+    expect(pings(latest())).toBe(0);
+    setVisibility('visible');
+    expect(pings(latest())).toBe(1);
+    jest.advanceTimersByTime(HEARTBEAT_TIMEOUT_MS);
+    expect(latest().closeCode).toBe(4000);
+  });
+
+  it('stops pinging after the app closes the connection', () => {
+    const { conn } = connect();
+    latest().serverAccepts();
+    conn.close();
+    jest.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 5);
+    expect(pings(latest())).toBe(0);
   });
 });
 

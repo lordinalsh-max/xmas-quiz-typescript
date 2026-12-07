@@ -31,8 +31,8 @@ fans out with `PostToConnection`, treating `410 Gone` as "clean up this connecti
 - Phones that sleep or switch networks drop their socket. Clients must reconnect and send
   `sync` to get a full `game.state` snapshot; the server never assumes delivery.
 - API Gateway closes idle connections after 10 minutes and all connections after 2 hours,
-  so the client needs a heartbeat and automatic reconnect (Phase 7 investigates this with
-  Wireshark).
+  so the client needs a heartbeat and automatic reconnect (built in Phase 7: ADR 0012 and
+  `docs/debugging-with-wireshark.md`).
 - `$disconnect` is best effort, so connection items also carry a TTL.
 - REST stays for request/response operations (create quiz, create game, join), which are
   easier to validate, test and retry over HTTP.

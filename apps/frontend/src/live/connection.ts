@@ -19,6 +19,15 @@ export type ConnectFn = (query: ConnectQuery, options: LiveConnectionOptions) =>
 const BACKOFF_MS = [500, 1_000, 2_000, 4_000, 8_000, 15_000];
 
 /**
+ * Heartbeat. API Gateway closes a WebSocket after 10 minutes without traffic, and a phone that
+ * switches networks can leave a "half-open" socket that never fires `close`. Sending `ping`
+ * every minute keeps the connection busy, and if nothing at all comes back within the timeout
+ * the socket is treated as dead and replaced. Any server message counts as proof of life.
+ */
+export const HEARTBEAT_INTERVAL_MS = 60_000;
+export const HEARTBEAT_TIMEOUT_MS = 10_000;
+
+/**
  * A WebSocket that keeps itself connected. Phones lock, switch from Wi-Fi to 4G and sleep
  * tabs; the socket will drop, and that is normal rather than an error. On every (re)connect
  * the client sends `sync` and the server replies with the full game state, so nothing is lost
@@ -29,6 +38,8 @@ export class ReconnectingConnection implements LiveConnection {
   private attempt = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private closedByUser = false;
+  private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  private pongTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly url: string,
@@ -50,6 +61,7 @@ export class ReconnectingConnection implements LiveConnection {
   close(): void {
     this.closedByUser = true;
     clearTimeout(this.retryTimer);
+    this.stopHeartbeat();
     globalThis.removeEventListener('online', this.reconnectNow);
     globalThis.document.removeEventListener('visibilitychange', this.onVisibility);
     this.socket?.close(1000, 'Leaving');
@@ -65,15 +77,50 @@ export class ReconnectingConnection implements LiveConnection {
       this.attempt = 0;
       this.options.onStatus('open');
       socket.send(JSON.stringify({ type: 'sync' } satisfies ClientMessage));
+      this.startHeartbeat(socket);
     };
     socket.onmessage = (event: MessageEvent) => {
+      // Anything from the server shows the socket is alive.
+      clearTimeout(this.pongTimer);
       const message = parseServerMessage(event.data);
       if (message) this.options.onMessage(message);
     };
     socket.onclose = () => {
       if (this.socket !== socket || this.closedByUser) return;
+      this.stopHeartbeat();
       this.scheduleReconnect();
     };
+  }
+
+  private startHeartbeat(socket: WebSocket): void {
+    this.stopHeartbeat();
+    this.heartbeatTimer = setInterval(() => this.probe(socket), HEARTBEAT_INTERVAL_MS);
+  }
+
+  /** Send `ping`; if no message at all arrives within the timeout, replace the socket. */
+  private probe(socket: WebSocket): void {
+    if (this.socket !== socket || socket.readyState !== this.WebSocketImpl.OPEN) return;
+    socket.send(JSON.stringify({ type: 'ping' } satisfies ClientMessage));
+    clearTimeout(this.pongTimer);
+    this.pongTimer = setTimeout(() => this.abandon(socket), HEARTBEAT_TIMEOUT_MS);
+  }
+
+  private stopHeartbeat(): void {
+    clearInterval(this.heartbeatTimer);
+    clearTimeout(this.pongTimer);
+  }
+
+  /**
+   * The socket stopped answering. A half-open socket may not fire `close` for minutes, so
+   * forget it (its late `close` is then ignored) and reconnect after the shortest backoff.
+   */
+  private abandon(socket: WebSocket): void {
+    if (this.socket !== socket || this.closedByUser) return;
+    this.stopHeartbeat();
+    this.socket = undefined;
+    socket.close(4000, 'Heartbeat timeout');
+    this.attempt = 0;
+    this.scheduleReconnect();
   }
 
   private scheduleReconnect(): void {
@@ -94,7 +141,10 @@ export class ReconnectingConnection implements LiveConnection {
   };
 
   private readonly onVisibility = (): void => {
-    if (globalThis.document.visibilityState === 'visible') this.reconnectNow();
+    if (globalThis.document.visibilityState !== 'visible') return;
+    // A phone that slept may hold a socket that looks open but is dead: check it now.
+    if (this.socket?.readyState === this.WebSocketImpl.OPEN) this.probe(this.socket);
+    else this.reconnectNow();
   };
 }
 
