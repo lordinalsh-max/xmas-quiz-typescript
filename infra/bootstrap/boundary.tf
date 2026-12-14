@@ -32,6 +32,13 @@ data "aws_iam_policy_document" "app_boundary" {
   }
 
   statement {
+    # The quiz API signs presigned POSTs for host media uploads (infra/live/media.tf).
+    sid       = "WriteOwnMedia"
+    actions   = ["s3:PutObject"]
+    resources = ["arn:${data.aws_partition.current.partition}:s3:::${var.project}-*-media-${local.account_id}/media/*"]
+  }
+
+  statement {
     sid       = "ReadOwnParameters"
     actions   = ["ssm:GetParameter"]
     resources = ["arn:${data.aws_partition.current.partition}:ssm:${var.region}:${local.account_id}:parameter/${var.project}/*"]

@@ -167,6 +167,9 @@ function HostStage({ view, joinUrl }: { view: GameView; joinUrl: string }) {
               clockOffsetMs={view.clockOffsetMs}
             />
           ) : null}
+          {view.question.image ? (
+            <img className="question-media" src={view.question.image.url} alt="Question picture" />
+          ) : null}
           <h1 className="question">{view.question.prompt}</h1>
           {view.question.kind === 'multipleChoice' ? (
             <ol className="choices choices--display">

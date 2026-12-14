@@ -1,4 +1,4 @@
-import type { PublicQuestion, Question, QuizInput } from '@xmas-quiz/shared';
+import { mediaUrl, type PublicQuestion, type Question, type QuizInput } from '@xmas-quiz/shared';
 
 export interface QuestionEntry {
   readonly index: number;
@@ -28,6 +28,8 @@ export function toPublicQuestion(entry: QuestionEntry): PublicQuestion {
     roundTitle,
     prompt: question.prompt,
     timeLimitSeconds: question.timeLimitSeconds,
+    // Spread-if-present: with exactOptionalPropertyTypes, `image: undefined` is not allowed.
+    ...(question.image ? { image: { url: mediaUrl(question.image.key) } } : {}),
   };
   switch (question.kind) {
     case 'multipleChoice':

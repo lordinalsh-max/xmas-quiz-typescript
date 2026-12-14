@@ -61,4 +61,48 @@ describe('API client', () => {
       message: expect.stringContaining("Can't reach") as unknown,
     });
   });
+
+  describe('uploadMedia', () => {
+    const gif = () => new File(['GIF89a'], 'elf.gif', { type: 'image/gif' });
+
+    it('asks for a signed form, then posts the fields and the file to it', async () => {
+      const fetchMock = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          response(200, {
+            key: 'media/k.gif',
+            url: 'https://bucket.example/',
+            fields: { key: 'media/k.gif', 'Content-Type': 'image/gif' },
+          }),
+        )
+        .mockResolvedValueOnce(response(204, undefined));
+      const api = createApiClient('https://api.example', fetchMock);
+
+      await expect(api.uploadMedia('secret', gif())).resolves.toBe('media/k.gif');
+
+      const [signUrl, signInit] = fetchMock.mock.calls[0] ?? [];
+      expect(signUrl).toBe('https://api.example/media/upload-url');
+      expect(signInit?.body).toBe(JSON.stringify({ contentType: 'image/gif', sizeBytes: 6 }));
+      const [uploadUrl, uploadInit] = fetchMock.mock.calls[1] ?? [];
+      expect(uploadUrl).toBe('https://bucket.example/');
+      const form = uploadInit?.body as FormData;
+      expect([...form.keys()]).toEqual(['key', 'Content-Type', 'file']);
+    });
+
+    it('refuses unsupported files without calling the server', async () => {
+      const { api, fetchMock } = client(response(200, {}));
+      const svg = new File(['<svg/>'], 'x.svg', { type: 'image/svg+xml' });
+      await expect(api.uploadMedia('k', svg)).rejects.toMatchObject({ code: 'VALIDATION' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('reports a refused upload', async () => {
+      const fetchMock = jest
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(response(200, { key: 'media/k.gif', url: 'https://b/', fields: {} }))
+        .mockResolvedValueOnce(response(403, {}));
+      const api = createApiClient('https://api.example', fetchMock);
+      await expect(api.uploadMedia('k', gif())).rejects.toBeInstanceOf(ApiRequestError);
+    });
+  });
 });

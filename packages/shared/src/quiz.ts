@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ImageRefSchema } from './media.ts';
 
 /**
  * Quiz authoring schema — validated at the API boundary (create/update quiz) and reused by the
@@ -38,6 +39,8 @@ export const MultipleChoiceQuestionSchema = z
     prompt: Text,
     choices: z.array(ShortText).min(LIMITS.choicesMin).max(LIMITS.choicesMax),
     correctIndex: z.number().int().nonnegative(),
+    /** Optional picture or GIF shown above the question ("which film is this?"). */
+    image: ImageRefSchema.optional(),
     timeLimitSeconds: TimeLimitSeconds,
   })
   // Cross-field rule: zod's `refine` runs after the shape is valid.
@@ -50,6 +53,7 @@ export const FreeTextQuestionSchema = z.object({
   kind: z.literal('freeText'),
   prompt: Text,
   acceptedAnswers: z.array(ShortText).min(1).max(LIMITS.acceptedAnswersMax),
+  image: ImageRefSchema.optional(),
   timeLimitSeconds: TimeLimitSeconds,
 });
 
@@ -82,6 +86,11 @@ export type Question = z.output<typeof QuestionSchema>;
 export type Round = z.output<typeof RoundSchema>;
 export type QuizInput = z.output<typeof QuizInputSchema>;
 
+/** A media file as players receive it: a ready-to-use same-origin URL. */
+export interface PublicMedia {
+  readonly url: string;
+}
+
 /** What players see while a question is open — never includes the answer. */
 export type PublicQuestion =
   | {
@@ -91,6 +100,7 @@ export type PublicQuestion =
       readonly roundTitle: string;
       readonly prompt: string;
       readonly choices: readonly string[];
+      readonly image?: PublicMedia;
       readonly timeLimitSeconds: number;
     }
   | {
@@ -99,5 +109,6 @@ export type PublicQuestion =
       readonly roundIndex: number;
       readonly roundTitle: string;
       readonly prompt: string;
+      readonly image?: PublicMedia;
       readonly timeLimitSeconds: number;
     };

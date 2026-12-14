@@ -39,9 +39,16 @@ flowchart LR
   LQ & LG & LJ & LC & LD & LM --> DDB
   LM -- PostToConnection --> WS
   LQ & LG -.-> SSM
+  MB[(S3 media bucket<br/>GIFs, song clips)]
+  CF -- /media/* --> MB
+  H -- presigned POST --> MB
+  LQ -. signs uploads .-> MB
 ```
 
-- REST: create/edit quiz, create game, join game, health. WebSocket: everything in-game.
+- REST: create/edit quiz, create game, join game, health, media upload URL. WebSocket: everything in-game.
+- Media (Phase 8, ADR 0013): the host uploads GIFs/clips straight to a private S3 bucket with a
+  presigned POST; CloudFront serves them same-origin at `/media/*`. A question stores only the
+  key (`image: { key }`), so it can be multiple choice or free text with a picture.
 - Timing is host-driven; server stores `deadline`; no server-side timers. Answers later than
   `deadline + 1.5s` are rejected. Speed bonus uses server receive time.
 - Host passphrase hash in SSM (never committed); `createGame` returns a `hostToken`.
@@ -152,7 +159,7 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 0001 single-table · 0002 WebSocket vs polling · 0003 Lambda vs containers ·
 0004 two test runners · 0005 OIDC · 0006 host-driven timing · 0007 DynamoDB Local in CI ·
 0008 Terraform environments · 0009 TypeScript 6 · 0010 promotion to prod · 0011 alarms and budget ·
-0012 application heartbeat.
+0012 application heartbeat · 0013 media uploads.
 
 ## Phases
 
@@ -163,3 +170,5 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 5. React frontend + Jest/RTL; basic reconnect + `sync`.
 6. Cypress e2e, prod, alarms, smoke tests.
 7. Wireshark guide + heartbeat.
+8. Media uploads; GIF/picture on any question ("which film is this?").
+9. Song questions: clip plays on the host screen; title and artist marked separately.

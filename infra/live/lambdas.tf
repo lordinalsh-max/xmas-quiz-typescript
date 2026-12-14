@@ -3,14 +3,15 @@ locals {
   # table:     read/write the game table
   # host_key:  read the host-passphrase hash from SSM
   # broadcast: push to WebSocket clients (execute-api:ManageConnections) — needs WS_CALLBACK_URL
+  # media:     sign uploads to the media bucket (s3:PutObject on media/*) — needs MEDIA_BUCKET
   functions = {
-    "health"        = { table = false, host_key = false, broadcast = false, timeout = 3 }
-    "quiz-api"      = { table = true, host_key = true, broadcast = false, timeout = 10 }
-    "create-game"   = { table = true, host_key = true, broadcast = false, timeout = 10 }
-    "join-game"     = { table = true, host_key = false, broadcast = true, timeout = 10 }
-    "ws-connect"    = { table = true, host_key = false, broadcast = false, timeout = 10 }
-    "ws-disconnect" = { table = true, host_key = false, broadcast = false, timeout = 10 }
-    "ws-message"    = { table = true, host_key = false, broadcast = true, timeout = 15 }
+    "health"        = { table = false, host_key = false, broadcast = false, media = false, timeout = 3 }
+    "quiz-api"      = { table = true, host_key = true, broadcast = false, media = true, timeout = 10 }
+    "create-game"   = { table = true, host_key = true, broadcast = false, media = false, timeout = 10 }
+    "join-game"     = { table = true, host_key = false, broadcast = true, media = false, timeout = 10 }
+    "ws-connect"    = { table = true, host_key = false, broadcast = false, media = false, timeout = 10 }
+    "ws-disconnect" = { table = true, host_key = false, broadcast = false, media = false, timeout = 10 }
+    "ws-message"    = { table = true, host_key = false, broadcast = true, media = false, timeout = 15 }
   }
 
   # The stage name is a constant rather than a reference to the stage resource: the stage
@@ -116,6 +117,17 @@ data "aws_iam_policy_document" "fn" {
       resources = ["${aws_apigatewayv2_api.ws.execution_arn}/${local.ws_stage}/POST/@connections/*"]
     }
   }
+
+  # A presigned POST carries the signer's permissions: S3 checks this role when the browser
+  # uploads, so the role needs PutObject even though the Lambda never uploads itself.
+  dynamic "statement" {
+    for_each = each.value.media ? [1] : []
+    content {
+      sid       = "SignMediaUploads"
+      actions   = ["s3:PutObject"]
+      resources = ["${aws_s3_bucket.media.arn}/media/*"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "fn" {
@@ -152,6 +164,7 @@ resource "aws_lambda_function" "fn" {
         POWERTOOLS_LOG_LEVEL    = "INFO"
       },
       each.value.broadcast ? { WS_CALLBACK_URL = local.ws_callback_url } : {},
+      each.value.media ? { MEDIA_BUCKET = aws_s3_bucket.media.bucket } : {},
     )
   }
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
-import { LIMITS, QuizInputSchema, type QuizInput } from '@xmas-quiz/shared';
+import { LIMITS, MEDIA_TYPES, mediaUrl, QuizInputSchema, type QuizInput } from '@xmas-quiz/shared';
 import { ApiRequestError } from '../../api/client.ts';
 import { ErrorBanner, Page } from '../../components/common.tsx';
 import { exampleQuiz } from '../../host/exampleQuiz.ts';
@@ -16,6 +16,8 @@ interface DraftQuestion {
   choices: string[];
   correctIndex: number;
   acceptedAnswers: string; // one per line
+  /** Uploaded GIF/picture shown with the question, e.g. "which film is this?". */
+  imageKey: string | null;
   timeLimitSeconds: number;
 }
 interface DraftRound {
@@ -33,6 +35,7 @@ const blankQuestion = (): DraftQuestion => ({
   choices: ['', '', '', ''],
   correctIndex: 0,
   acceptedAnswers: '',
+  imageKey: null,
   timeLimitSeconds: LIMITS.defaultTimeLimitSeconds,
 });
 const blankDraft = (): Draft => ({
@@ -53,6 +56,7 @@ export function toDraft(quiz: QuizInput): Draft {
               prompt: q.prompt,
               choices: [...q.choices],
               correctIndex: q.correctIndex,
+              imageKey: q.image?.key ?? null,
               timeLimitSeconds: q.timeLimitSeconds,
             }
           : {
@@ -60,6 +64,7 @@ export function toDraft(quiz: QuizInput): Draft {
               kind: q.kind,
               prompt: q.prompt,
               acceptedAnswers: q.acceptedAnswers.join('\n'),
+              imageKey: q.image?.key ?? null,
               timeLimitSeconds: q.timeLimitSeconds,
             },
       ),
@@ -79,17 +84,84 @@ export function fromDraft(draft: Draft): unknown {
               prompt: q.prompt,
               choices: q.choices.filter((c) => c.trim() !== ''),
               correctIndex: q.correctIndex,
+              ...imageOf(q),
               timeLimitSeconds: q.timeLimitSeconds,
             }
           : {
               kind: q.kind,
               prompt: q.prompt,
               acceptedAnswers: q.acceptedAnswers.split('\n').filter((a) => a.trim() !== ''),
+              ...imageOf(q),
               timeLimitSeconds: q.timeLimitSeconds,
             },
       ),
     })),
   };
+}
+
+/** `{ image: { key } }` when the question has one, otherwise nothing (no `image: undefined`). */
+function imageOf(q: DraftQuestion) {
+  return q.imageKey === null ? {} : { image: { key: q.imageKey } };
+}
+
+const IMAGE_ACCEPT = Object.keys(MEDIA_TYPES.image).join(',');
+
+/** Upload button with a preview: the file goes straight to storage, the draft keeps its key. */
+function ImagePicker({
+  label,
+  imageKey,
+  onChange,
+}: {
+  label: string;
+  imageKey: string | null;
+  onChange: (key: string | null) => void;
+}) {
+  const { api, session } = useServices();
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function upload(file: File) {
+    setError(null);
+    setUploading(true);
+    try {
+      onChange(await api.uploadMedia(session.getHostKey() ?? '', file));
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'Could not upload that file.');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <div className="field">
+      <span className="field__label">GIF or picture (optional)</span>
+      {imageKey ? (
+        <div className="media-preview">
+          <img className="question-media" src={mediaUrl(imageKey)} alt={`${label} picture`} />
+          <button type="button" className="link-button" onClick={() => onChange(null)}>
+            Remove picture
+          </button>
+        </div>
+      ) : (
+        <input
+          type="file"
+          accept={IMAGE_ACCEPT}
+          aria-label={`${label} picture`}
+          disabled={uploading}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void upload(file);
+          }}
+        />
+      )}
+      {uploading ? <p className="small">Uploading…</p> : null}
+      {error ? (
+        <p className="small field__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 /** "rounds.0.questions.2.prompt" → "Round 1, question 3: prompt" */
@@ -205,6 +277,11 @@ export function QuizEditorPage() {
                   onChange={(e) => updateQuestion(ri, qi, { prompt: e.target.value })}
                 />
               </label>
+              <ImagePicker
+                label={`Round ${ri + 1} question ${qi + 1}`}
+                imageKey={q.imageKey}
+                onChange={(imageKey) => updateQuestion(ri, qi, { imageKey })}
+              />
               <label className="field">
                 <span className="field__label">Type</span>
                 <select

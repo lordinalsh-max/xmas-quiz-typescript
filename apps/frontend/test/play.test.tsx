@@ -46,6 +46,15 @@ function openQuestion(h: Harness, question: PublicQuestion = mc) {
 }
 
 describe('Play page', () => {
+  it('shows the GIF of a picture question', () => {
+    const h = renderApp('/play', joinedAsNan);
+    openQuestion(h, { ...mc, prompt: 'Which film is this?', image: { url: '/media/elf.gif' } });
+    expect(screen.getByRole('img', { name: 'Question picture' })).toHaveAttribute(
+      'src',
+      '/media/elf.gif',
+    );
+  });
+
   it('sends you to the join page if you have not joined', () => {
     renderApp('/play');
     expect(screen.getByRole('heading', { name: 'Join the quiz' })).toBeInTheDocument();

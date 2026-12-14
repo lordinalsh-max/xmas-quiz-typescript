@@ -160,6 +160,59 @@ describe('Host: running a game', () => {
 });
 
 describe('Host: quiz editor', () => {
+  it('uploads a GIF for a question and saves its key', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.uploadMedia.mockResolvedValue('media/elf.gif');
+      api.createQuiz.mockResolvedValue({
+        quizId: 'q1',
+        title: 'T',
+        questionCount: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      api.listQuizzes.mockResolvedValue([]);
+    });
+    await user.type(screen.getByLabelText('Quiz title'), 'Films');
+    await user.type(screen.getByLabelText('Question'), 'Which film is this?');
+    const gif = new File(['GIF89a'], 'elf.gif', { type: 'image/gif' });
+    await user.upload(screen.getByLabelText('Round 1 question 1 picture'), gif);
+
+    expect(h.api.uploadMedia).toHaveBeenCalledWith('mince-pies', gif);
+    expect(await screen.findByRole('img', { name: 'Round 1 question 1 picture' })).toHaveAttribute(
+      'src',
+      '/media/elf.gif',
+    );
+    await user.type(screen.getByLabelText('Choice 1'), 'Elf');
+    await user.type(screen.getByLabelText('Choice 2'), 'Home Alone');
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    expect(h.api.createQuiz).toHaveBeenCalledWith(
+      'mince-pies',
+      expect.objectContaining({
+        rounds: [
+          expect.objectContaining({
+            questions: [expect.objectContaining({ image: { key: 'media/elf.gif' } })],
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('shows why an upload failed', async () => {
+    const user = userEvent.setup();
+    renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.uploadMedia.mockRejectedValue(new ApiRequestError(400, 'VALIDATION', 'Too big'));
+    });
+    await user.upload(
+      screen.getByLabelText('Round 1 question 1 picture'),
+      new File(['x'], 'x.gif', { type: 'image/gif' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too big');
+  });
+
   it('lists every problem instead of saving an incomplete quiz', async () => {
     const user = userEvent.setup();
     const h = renderApp('/host/quizzes/new', ({ session }) => session.setHostKey('mince-pies'));

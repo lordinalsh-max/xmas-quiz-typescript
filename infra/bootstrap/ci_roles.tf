@@ -76,11 +76,13 @@ data "aws_iam_policy_document" "ci_deploy" {
     resources = ["${local.arn_pfx}:lambda:${var.region}:${local.account_id}:function:${var.project}-${each.key}-*"]
   }
   statement {
-    sid     = "SiteBucket"
+    sid     = "SiteAndMediaBuckets"
     actions = ["s3:*"]
     resources = [
       "${local.arn_pfx}:s3:::${var.project}-${each.key}-site-${local.account_id}",
       "${local.arn_pfx}:s3:::${var.project}-${each.key}-site-${local.account_id}/*",
+      "${local.arn_pfx}:s3:::${var.project}-${each.key}-media-${local.account_id}",
+      "${local.arn_pfx}:s3:::${var.project}-${each.key}-media-${local.account_id}/*",
     ]
   }
   statement {

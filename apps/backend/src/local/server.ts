@@ -15,6 +15,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
@@ -43,6 +46,7 @@ import {
   type WsEvent,
 } from '../handlers/ws.ts';
 import { log } from '../logger.ts';
+import { LocalMediaStore } from './localMediaStore.ts';
 import type { Broadcaster, SendResult } from '../ports.ts';
 import { hashToken } from '../security.ts';
 
@@ -52,6 +56,10 @@ const TABLE_NAME = process.env['TABLE_NAME'] ?? 'xmas-quiz-local';
 const DYNAMODB_ENDPOINT = process.env['DYNAMODB_ENDPOINT'] ?? 'http://localhost:8000';
 const HOST_PASSPHRASE = process.env['HOST_PASSPHRASE'] ?? 'local-dev-passphrase';
 const WS_IDLE_TIMEOUT_MS = Number(process.env['WS_IDLE_TIMEOUT_MS'] ?? 10 * 60 * 1000);
+/** Uploaded GIFs and clips (git-ignored). The Vite dev server proxies /media here. */
+const MEDIA_DIR =
+  process.env['MEDIA_DIR'] ??
+  path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.media');
 
 // ------------------------------------------------------------------ broadcaster
 
@@ -74,6 +82,7 @@ const db = toDocumentClient(client);
 await ensureTable();
 
 const broadcaster = new LocalBroadcaster();
+const media = new LocalMediaStore(MEDIA_DIR, `http://localhost:${String(PORT)}/media-upload`);
 const deps: AppDeps = {
   quizzes: new QuizRepository(db, TABLE_NAME),
   games: new GameRepository(db, TABLE_NAME),
@@ -81,6 +90,7 @@ const deps: AppDeps = {
   clock: systemClock,
   ids: cryptoIds,
   hostKey: new StaticHostKeyVerifier(hashToken(HOST_PASSPHRASE)),
+  media,
   log,
 };
 const getDeps = () => deps;
@@ -118,6 +128,13 @@ const httpRoutes: {
     pattern: /^\/quizzes\/([^/]+)$/,
     routeKey: 'GET /quizzes/{quizId}',
     params: ['quizId'],
+    handler: createQuizApiHandler(getDeps),
+  },
+  {
+    method: 'POST',
+    pattern: /^\/media\/upload-url$/,
+    routeKey: 'POST /media/upload-url',
+    params: [],
     handler: createQuizApiHandler(getDeps),
   },
   {
@@ -162,6 +179,28 @@ async function handleHttp(req: http.IncomingMessage, res: http.ServerResponse): 
 
   if (method === 'OPTIONS') {
     res.writeHead(204, corsHeaders).end();
+    return;
+  }
+
+  // S3's part: the presigned upload form, and CloudFront's part: serving /media/*.
+  if (method === 'POST' && url.pathname === '/media-upload') {
+    // Node's fetch needs `duplex: 'half'` to stream a request body; the DOM types omit it.
+    const init: RequestInit & { duplex: 'half' } = {
+      method,
+      headers: { 'content-type': req.headers['content-type'] ?? '' },
+      body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
+      duplex: 'half',
+    };
+    const request = new Request(url, init);
+    const status = await media.acceptUpload(await request.formData());
+    res.writeHead(status, corsHeaders).end();
+    console.log(`POST /media-upload -> ${String(status)}`);
+    return;
+  }
+  if (method === 'GET' && url.pathname.startsWith('/media/')) {
+    const file = await media.read(url.pathname.slice(1));
+    if (file) res.writeHead(200, { 'content-type': file.contentType }).end(file.body);
+    else res.writeHead(404).end();
     return;
   }
 

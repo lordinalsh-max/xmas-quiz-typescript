@@ -17,3 +17,4 @@ its consequences. Each is under a page. Status is one of Proposed, Accepted, Sup
 | [0010](0010-promotion-to-prod.md)        | Promotion to prod: e2e, plan, approval    | Accepted |
 | [0011](0011-alarms-and-budget.md)        | Alarms on prod only, plus a budget        | Accepted |
 | [0012](0012-application-heartbeat.md)    | Application-level heartbeat from client   | Accepted |
+| [0013](0013-media-uploads.md)            | Quiz media: own S3, served same-origin    | Accepted |

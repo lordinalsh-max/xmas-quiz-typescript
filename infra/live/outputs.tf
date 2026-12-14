@@ -14,6 +14,10 @@ output "site_bucket" {
   value = aws_s3_bucket.site.bucket
 }
 
+output "media_bucket" {
+  value = aws_s3_bucket.media.bucket
+}
+
 output "distribution_id" {
   value = aws_cloudfront_distribution.site.id
 }

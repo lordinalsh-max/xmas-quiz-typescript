@@ -211,3 +211,43 @@ describe('POST /games/join', () => {
     expect(parseBody(res)).toMatchObject({ error: { code: 'NAME_TAKEN' } });
   });
 });
+
+describe('POST /media/upload-url (host only)', () => {
+  const route = 'POST /media/upload-url';
+
+  it('rejects requests without the host passphrase', async () => {
+    const res = await quizApi(
+      httpEvent({ routeKey: route, body: { contentType: 'image/gif', sizeBytes: 10 } }),
+    );
+    expect(res.statusCode).toBe(401);
+  });
+
+  it.each([
+    ['an unsupported type', { contentType: 'text/html', sizeBytes: 10 }],
+    ['an oversized file', { contentType: 'image/gif', sizeBytes: 100 * 1024 * 1024 }],
+    ['no body', undefined],
+  ])('refuses %s', async (_label, body) => {
+    const res = await quizApi(httpEvent({ routeKey: route, body, headers: hostHeaders }));
+    expect(res.statusCode).toBe(400);
+    expect(parseBody(res)).toMatchObject({ error: { code: 'VALIDATION' } });
+  });
+
+  it('returns a signed form for a server-chosen key', async () => {
+    const res = await quizApi(
+      httpEvent({
+        routeKey: route,
+        body: { contentType: 'image/gif', sizeBytes: 1234 },
+        headers: hostHeaders,
+      }),
+    );
+    expect(res.statusCode).toBe(200);
+    const body = parseBody(res) as { key: string; url: string; fields: Record<string, string> };
+    expect(body.key).toMatch(/^media\/.+\.gif$/);
+    expect(body.url).toBe('https://media.example.test/');
+    expect(h.media.plans.at(-1)).toEqual({
+      key: body.key,
+      contentType: 'image/gif',
+      maxBytes: 8 * 1024 * 1024,
+    });
+  });
+});

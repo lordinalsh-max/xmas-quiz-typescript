@@ -53,6 +53,7 @@ export function fakeApi(): { [K in keyof ApiClient]: jest.MockedFunction<ApiClie
     getQuiz: jest.fn<ApiClient['getQuiz']>(),
     createQuiz: jest.fn<ApiClient['createQuiz']>(),
     createGame: jest.fn<ApiClient['createGame']>(),
+    uploadMedia: jest.fn<ApiClient['uploadMedia']>(),
   };
 }
 

@@ -1,11 +1,15 @@
-import type {
-  ApiError,
-  ApiErrorCode,
-  CreateGameResponse,
-  JoinGameRequest,
-  JoinGameResponse,
-  QuizInput,
-  QuizSummaryResponse,
+import {
+  isMediaContentType,
+  MEDIA_MAX_BYTES,
+  mediaKindOf,
+  type ApiError,
+  type ApiErrorCode,
+  type CreateGameResponse,
+  type JoinGameRequest,
+  type JoinGameResponse,
+  type QuizInput,
+  type QuizSummaryResponse,
+  type UploadUrlResponse,
 } from '@xmas-quiz/shared';
 
 /** A failed API call, with the server's error code when it sent one. */
@@ -31,6 +35,8 @@ export interface ApiClient {
   getQuiz(hostKey: string, quizId: string): Promise<QuizDetail>;
   createQuiz(hostKey: string, quiz: QuizInput): Promise<QuizSummaryResponse>;
   createGame(hostKey: string, quizId: string): Promise<CreateGameResponse>;
+  /** Uploads a GIF/picture or song clip and returns its media key for the quiz. */
+  uploadMedia(hostKey: string, file: File): Promise<string>;
 }
 
 export function createApiClient(baseUrl: string, fetchImpl: typeof fetch = fetch): ApiClient {
@@ -60,7 +66,44 @@ export function createApiClient(baseUrl: string, fetchImpl: typeof fetch = fetch
     return body as T;
   }
 
+  async function uploadMedia(hostKey: string, file: File): Promise<string> {
+    // Checked here for a friendly message; the server and S3 enforce the same limits.
+    if (!isMediaContentType(file.type)) {
+      throw new ApiRequestError(
+        400,
+        'VALIDATION',
+        'Use a GIF, PNG, JPEG or WebP image, or an MP3, M4A or OGG clip.',
+      );
+    }
+    const maxBytes = MEDIA_MAX_BYTES[mediaKindOf(file.type)];
+    if (file.size > maxBytes) {
+      throw new ApiRequestError(
+        400,
+        'VALIDATION',
+        `That file is too big (max ${String(maxBytes / 1024 / 1024)} MB).`,
+      );
+    }
+    const target = await call<UploadUrlResponse>('/media/upload-url', {
+      method: 'POST',
+      hostKey,
+      body: JSON.stringify({ contentType: file.type, sizeBytes: file.size }),
+    });
+    // A presigned POST: the signed fields first, the file last (S3 ignores fields after it).
+    const form = new FormData();
+    for (const [name, value] of Object.entries(target.fields)) form.append(name, value);
+    form.append('file', file);
+    let res: Response;
+    try {
+      res = await fetchImpl(target.url, { method: 'POST', body: form });
+    } catch {
+      throw new ApiRequestError(0, 'NETWORK', "Couldn't upload the file. Check your connection.");
+    }
+    if (!res.ok) throw new ApiRequestError(res.status, 'INTERNAL', 'The upload was refused.');
+    return target.key;
+  }
+
   return {
+    uploadMedia,
     joinGame: (request) => call('/games/join', { method: 'POST', body: JSON.stringify(request) }),
     listQuizzes: async (hostKey) =>
       (await call<{ quizzes: QuizSummaryResponse[] }>('/quizzes', { hostKey })).quizzes,

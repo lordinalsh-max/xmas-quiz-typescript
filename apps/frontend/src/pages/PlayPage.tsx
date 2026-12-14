@@ -165,6 +165,9 @@ function AnswerScreen({
         timeLimitSeconds={question.timeLimitSeconds}
         clockOffsetMs={view.clockOffsetMs}
       />
+      {question.image ? (
+        <img className="question-media" src={question.image.url} alt="Question picture" />
+      ) : null}
       <h1 className="question">{question.prompt}</h1>
 
       {answered ? (
