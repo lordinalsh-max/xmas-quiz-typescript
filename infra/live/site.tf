@@ -74,7 +74,7 @@ resource "aws_cloudfront_response_headers_policy" "security" {
         "script-src 'self'",
         "style-src 'self'",
         "img-src 'self' data:",
-        "media-src 'self'",           # song clips, served from /media/* below
+        "media-src 'self'", # song clips, served from /media/* below
         # The editor POSTs uploads straight to the media bucket (media.tf).
         "connect-src 'self' https://*.execute-api.${var.region}.amazonaws.com wss://*.execute-api.${var.region}.amazonaws.com https://${aws_s3_bucket.media.bucket_regional_domain_name}",
         "frame-ancestors 'none'",
