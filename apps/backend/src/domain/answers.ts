@@ -1,5 +1,5 @@
-import type { AnswerPayload, ErrorCode, Question } from '@xmas-quiz/shared';
-import { isAnswerCorrect } from './answerMatching.ts';
+import type { AnswerPayload, ErrorCode, Question, SongParts, YourResult } from '@xmas-quiz/shared';
+import { markAnswer } from './answerMatching.ts';
 import type { GameState } from './gameState.ts';
 import { err, ok, type Result } from './result.ts';
 import { pointsFor } from './scoring.ts';
@@ -53,6 +53,11 @@ function isWellFormedFor(question: Question, answer: AnswerPayload): boolean {
       return question.kind === 'multipleChoice' && answer.choiceIndex < question.choices.length;
     case 'text':
       return question.kind === 'freeText' && answer.text.trim() !== '';
+    case 'song':
+      // Half an answer is allowed: someone may know the artist but not the title.
+      return (
+        question.kind === 'song' && (answer.title.trim() !== '' || answer.artist.trim() !== '')
+      );
   }
 }
 
@@ -64,8 +69,10 @@ export interface RecordedAnswer {
 
 export interface AnswerResult {
   readonly playerId: string;
+  /** Fully right. A half-right song answer is not `correct` but still scores points. */
   readonly correct: boolean;
   readonly points: number;
+  readonly parts?: SongParts;
 }
 
 /** Marks and scores every answer to one question. Players who didn't answer aren't listed. */
@@ -76,11 +83,34 @@ export function scoreQuestion(
 ): AnswerResult[] {
   const timeLimitMs = question.timeLimitSeconds * 1_000;
   return answers.map(({ playerId, answer, receivedAt }) => {
-    const correct = isAnswerCorrect(question, answer);
+    const { fraction, parts } = markAnswer(question, answer);
     return {
       playerId,
-      correct,
-      points: pointsFor({ correct, elapsedMs: receivedAt - openedAt, timeLimitMs }),
+      correct: fraction === 1,
+      points: pointsFor({ fraction, elapsedMs: receivedAt - openedAt, timeLimitMs }),
+      ...(parts ? { parts } : {}),
     };
   });
+}
+
+/**
+ * What one player is told at the reveal. `marked` is their stored, already-scored answer (or
+ * null if they didn't answer). Song halves are re-derived from the stored answer rather than
+ * stored separately: marking is pure, so the result is the same as at the reveal.
+ */
+export function yourResult(
+  question: Question,
+  marked: {
+    readonly answer: AnswerPayload;
+    readonly correct?: boolean | undefined;
+    readonly points?: number | undefined;
+  } | null,
+): YourResult {
+  if (!marked) return { correct: false, points: 0 };
+  const { parts } = markAnswer(question, marked.answer);
+  return {
+    correct: marked.correct ?? false,
+    points: marked.points ?? 0,
+    ...(parts ? { parts } : {}),
+  };
 }

@@ -8,6 +8,11 @@ describe('parseClientMessage', () => {
     { type: 'ping' },
     { type: 'player.submitAnswer', questionIndex: 3, answer: { kind: 'choice', choiceIndex: 1 } },
     { type: 'player.submitAnswer', questionIndex: 0, answer: { kind: 'text', text: 'Rudolph' } },
+    {
+      type: 'player.submitAnswer',
+      questionIndex: 2,
+      answer: { kind: 'song', title: 'Last Christmas', artist: '' },
+    },
     ...HOST_COMMANDS.map((command): ClientMessage => ({ type: 'host.command', command })),
   ])('accepts %j', (message) => {
     expect(parseClientMessage(JSON.stringify(message))).toEqual(message);
@@ -30,6 +35,10 @@ describe('parseClientMessage', () => {
         questionIndex: 0,
         answer: { kind: 'text', text: 'x'.repeat(101) },
       }),
+    ],
+    [
+      'song answer without an artist field',
+      '{"type":"player.submitAnswer","questionIndex":0,"answer":{"kind":"song","title":"x"}}',
     ],
   ])('returns null for %s', (_label, raw) => {
     expect(parseClientMessage(raw)).toBeNull();

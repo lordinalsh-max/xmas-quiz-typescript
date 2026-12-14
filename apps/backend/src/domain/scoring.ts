@@ -9,7 +9,8 @@ export const SCORING = {
 } as const;
 
 export interface PointsInput {
-  readonly correct: boolean;
+  /** Share of the question earned, 0..1: 1 when right, 0.5 for half a song, 0 when wrong. */
+  readonly fraction: number;
   /** Server receive time minus question open time. Never taken from the client's clock. */
   readonly elapsedMs: number;
   readonly timeLimitMs: number;
@@ -21,11 +22,13 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
  * 1000 for a correct answer plus up to 500 for speed:
  *   bonus = round(500 × (1 − elapsed / limit)), clamped to 0..500.
  * Answers accepted during the grace period after the deadline still score the base points.
+ * A partly right answer (half a song) earns that share of the total, rounded.
  */
-export function pointsFor({ correct, elapsedMs, timeLimitMs }: PointsInput): number {
-  if (!correct) return 0;
+export function pointsFor({ fraction, elapsedMs, timeLimitMs }: PointsInput): number {
+  const share = clamp(fraction, 0, 1);
+  if (share === 0) return 0;
   const fractionRemaining = timeLimitMs > 0 ? clamp(1 - elapsedMs / timeLimitMs, 0, 1) : 0;
-  return SCORING.base + Math.round(SCORING.maxSpeedBonus * fractionRemaining);
+  return Math.round(share * (SCORING.base + SCORING.maxSpeedBonus * fractionRemaining));
 }
 
 export interface ScoredPlayer {

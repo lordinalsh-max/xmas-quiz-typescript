@@ -144,6 +144,8 @@ function AnswerScreen({
   const { view } = game;
   const answered = view.myAnswer?.questionIndex === question.index ? view.myAnswer : null;
   const [text, setText] = useState('');
+  const [title, setTitle] = useState('');
+  const [artist, setArtist] = useState('');
   const [notSent, setNotSent] = useState(false);
 
   function send(answer: Parameters<GameControls['submitAnswer']>[1]) {
@@ -153,6 +155,13 @@ function AnswerScreen({
   function submitText(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (text.trim() !== '') send({ kind: 'text', text: text.trim() });
+  }
+
+  function submitSong(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (title.trim() !== '' || artist.trim() !== '') {
+      send({ kind: 'song', title: title.trim(), artist: artist.trim() });
+    }
   }
 
   return (
@@ -165,7 +174,7 @@ function AnswerScreen({
         timeLimitSeconds={question.timeLimitSeconds}
         clockOffsetMs={view.clockOffsetMs}
       />
-      {question.image ? (
+      {question.kind !== 'song' && question.image ? (
         <img className="question-media" src={question.image.url} alt="Question picture" />
       ) : null}
       <h1 className="question">{question.prompt}</h1>
@@ -174,6 +183,37 @@ function AnswerScreen({
         <p className="locked" role="status">
           {answered.acked ? '✅ Answer locked in!' : 'Sending your answer…'}
         </p>
+      ) : question.kind === 'song' ? (
+        <form className="form" onSubmit={submitSong}>
+          <p className="small">🎵 Listen to the host&rsquo;s screen. Half points for each part.</p>
+          <label className="field">
+            <span className="field__label">Song title</span>
+            <input
+              className="field__input"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              autoComplete="off"
+              maxLength={100}
+            />
+          </label>
+          <label className="field">
+            <span className="field__label">Artist</span>
+            <input
+              className="field__input"
+              value={artist}
+              onChange={(e) => setArtist(e.target.value)}
+              autoComplete="off"
+              maxLength={100}
+            />
+          </label>
+          <button
+            className="button button--primary"
+            type="submit"
+            disabled={title.trim() === '' && artist.trim() === ''}
+          >
+            Send answer
+          </button>
+        </form>
       ) : question.kind === 'multipleChoice' ? (
         <div className="choices" role="group" aria-label="Answers">
           {question.choices.map((choice, i) => (
@@ -217,10 +257,16 @@ function RevealScreen({ view }: { view: GameView }) {
     <section className="stage" aria-live="polite">
       <p className="eyebrow">The answer was</p>
       <h1>{view.reveal?.correctAnswer ?? '…'}</h1>
+      {you?.parts ? (
+        <p className="lead">
+          Title {you.parts.title ? '✅' : '❌'} · Artist {you.parts.artist ? '✅' : '❌'}
+        </p>
+      ) : null}
       {you ? (
-        you.correct ? (
+        you.points > 0 ? (
           <p className="result result--good">
-            🎉 You got it! +{you.points.toLocaleString('en-GB')}
+            {you.correct ? '🎉 You got it!' : '👍 Half right!'} +
+            {you.points.toLocaleString('en-GB')}
           </p>
         ) : (
           <p className="result result--bad">Not this time 🙈</p>

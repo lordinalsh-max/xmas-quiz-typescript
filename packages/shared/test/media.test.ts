@@ -60,7 +60,7 @@ describe('media references', () => {
       acceptedAnswers: ['Elf'],
       image: { key: KEY },
     });
-    expect(q.image).toEqual({ key: KEY });
+    expect(q.kind === 'freeText' ? q.image : null).toEqual({ key: KEY });
   });
 });
 
@@ -87,5 +87,28 @@ describe('UploadUrlRequestSchema', () => {
         sizeBytes: MEDIA_MAX_BYTES.image + 1,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('song questions', () => {
+  const song = (overrides: Record<string, unknown> = {}) => ({
+    kind: 'song',
+    audio: { key: 'media/clip.mp3' },
+    acceptedTitles: ['Last Christmas'],
+    acceptedArtists: ['Wham!'],
+    ...overrides,
+  });
+
+  it('accepts a song and fills in the usual prompt', () => {
+    expect(QuestionSchema.parse(song())).toMatchObject({ prompt: 'Name that tune!' });
+  });
+
+  it.each([
+    ['no clip', { audio: undefined }],
+    ['an image instead of a clip', { audio: { key: KEY } }],
+    ['no accepted titles', { acceptedTitles: [] }],
+    ['no accepted artists', { acceptedArtists: [] }],
+  ])('rejects %s', (_label, overrides) => {
+    expect(QuestionSchema.safeParse(song(overrides)).success).toBe(false);
   });
 });

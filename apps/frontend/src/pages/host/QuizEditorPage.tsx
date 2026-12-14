@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
-import { LIMITS, MEDIA_TYPES, mediaUrl, QuizInputSchema, type QuizInput } from '@xmas-quiz/shared';
+import {
+  LIMITS,
+  MEDIA_TYPES,
+  mediaUrl,
+  QuizInputSchema,
+  type MediaKind,
+  type QuizInput,
+} from '@xmas-quiz/shared';
 import { ApiRequestError } from '../../api/client.ts';
 import { ErrorBanner, Page } from '../../components/common.tsx';
 import { exampleQuiz } from '../../host/exampleQuiz.ts';
@@ -10,14 +17,23 @@ import { useServices } from '../../services.tsx';
  * Editor state is deliberately looser than QuizInput (e.g. accepted answers as one string per
  * line) and only converted and validated — with the shared zod schema — on save.
  */
+type DraftKind = 'multipleChoice' | 'freeText' | 'song';
+const DRAFT_KINDS: readonly DraftKind[] = ['multipleChoice', 'freeText', 'song'];
+const isDraftKind = (value: string): value is DraftKind =>
+  (DRAFT_KINDS as readonly string[]).includes(value);
+
 interface DraftQuestion {
-  kind: 'multipleChoice' | 'freeText';
+  kind: DraftKind;
   prompt: string;
   choices: string[];
   correctIndex: number;
   acceptedAnswers: string; // one per line
   /** Uploaded GIF/picture shown with the question, e.g. "which film is this?". */
   imageKey: string | null;
+  /** Song questions: the uploaded clip and the accepted titles/artists, one per line. */
+  audioKey: string | null;
+  acceptedTitles: string;
+  acceptedArtists: string;
   timeLimitSeconds: number;
 }
 interface DraftRound {
@@ -36,8 +52,13 @@ const blankQuestion = (): DraftQuestion => ({
   correctIndex: 0,
   acceptedAnswers: '',
   imageKey: null,
+  audioKey: null,
+  acceptedTitles: '',
+  acceptedArtists: '',
   timeLimitSeconds: LIMITS.defaultTimeLimitSeconds,
 });
+
+const lines = (text: string) => text.split('\n').filter((line) => line.trim() !== '');
 const blankDraft = (): Draft => ({
   title: '',
   rounds: [{ title: 'Round 1', questions: [blankQuestion()] }],
@@ -48,26 +69,36 @@ export function toDraft(quiz: QuizInput): Draft {
     title: quiz.title,
     rounds: quiz.rounds.map((r) => ({
       title: r.title,
-      questions: r.questions.map((q) =>
-        q.kind === 'multipleChoice'
-          ? {
-              ...blankQuestion(),
-              kind: q.kind,
-              prompt: q.prompt,
+      questions: r.questions.map((q): DraftQuestion => {
+        const common = {
+          ...blankQuestion(),
+          kind: q.kind,
+          prompt: q.prompt,
+          timeLimitSeconds: q.timeLimitSeconds,
+        };
+        switch (q.kind) {
+          case 'multipleChoice':
+            return {
+              ...common,
               choices: [...q.choices],
               correctIndex: q.correctIndex,
               imageKey: q.image?.key ?? null,
-              timeLimitSeconds: q.timeLimitSeconds,
-            }
-          : {
-              ...blankQuestion(),
-              kind: q.kind,
-              prompt: q.prompt,
+            };
+          case 'freeText':
+            return {
+              ...common,
               acceptedAnswers: q.acceptedAnswers.join('\n'),
               imageKey: q.image?.key ?? null,
-              timeLimitSeconds: q.timeLimitSeconds,
-            },
-      ),
+            };
+          case 'song':
+            return {
+              ...common,
+              audioKey: q.audio.key,
+              acceptedTitles: q.acceptedTitles.join('\n'),
+              acceptedArtists: q.acceptedArtists.join('\n'),
+            };
+        }
+      }),
     })),
   };
 }
@@ -77,24 +108,28 @@ export function fromDraft(draft: Draft): unknown {
     title: draft.title,
     rounds: draft.rounds.map((r) => ({
       title: r.title,
-      questions: r.questions.map((q) =>
-        q.kind === 'multipleChoice'
-          ? {
-              kind: q.kind,
-              prompt: q.prompt,
+      questions: r.questions.map((q) => {
+        const common = { kind: q.kind, prompt: q.prompt, timeLimitSeconds: q.timeLimitSeconds };
+        switch (q.kind) {
+          case 'multipleChoice':
+            return {
+              ...common,
               choices: q.choices.filter((c) => c.trim() !== ''),
               correctIndex: q.correctIndex,
               ...imageOf(q),
-              timeLimitSeconds: q.timeLimitSeconds,
-            }
-          : {
-              kind: q.kind,
-              prompt: q.prompt,
-              acceptedAnswers: q.acceptedAnswers.split('\n').filter((a) => a.trim() !== ''),
-              ...imageOf(q),
-              timeLimitSeconds: q.timeLimitSeconds,
-            },
-      ),
+            };
+          case 'freeText':
+            return { ...common, acceptedAnswers: lines(q.acceptedAnswers), ...imageOf(q) };
+          case 'song':
+            return {
+              ...common,
+              // Missing clip: send nothing so the schema reports "audio: required".
+              ...(q.audioKey === null ? {} : { audio: { key: q.audioKey } }),
+              acceptedTitles: lines(q.acceptedTitles),
+              acceptedArtists: lines(q.acceptedArtists),
+            };
+        }
+      }),
     })),
   };
 }
@@ -104,21 +139,31 @@ function imageOf(q: DraftQuestion) {
   return q.imageKey === null ? {} : { image: { key: q.imageKey } };
 }
 
-const IMAGE_ACCEPT = Object.keys(MEDIA_TYPES.image).join(',');
+const ACCEPT: Record<MediaKind, string> = {
+  image: Object.keys(MEDIA_TYPES.image).join(','),
+  audio: Object.keys(MEDIA_TYPES.audio).join(','),
+};
+const NOUN: Record<MediaKind, string> = { image: 'picture', audio: 'clip' };
 
 /** Upload button with a preview: the file goes straight to storage, the draft keeps its key. */
-function ImagePicker({
+function MediaPicker({
+  kind,
   label,
-  imageKey,
+  title,
+  mediaKey,
   onChange,
 }: {
+  kind: MediaKind;
+  /** Identifies the question, for accessible names: "Round 1 question 2". */
   label: string;
-  imageKey: string | null;
+  title: string;
+  mediaKey: string | null;
   onChange: (key: string | null) => void;
 }) {
   const { api, session } = useServices();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const name = `${label} ${NOUN[kind]}`;
 
   async function upload(file: File) {
     setError(null);
@@ -134,19 +179,23 @@ function ImagePicker({
 
   return (
     <div className="field">
-      <span className="field__label">GIF or picture (optional)</span>
-      {imageKey ? (
+      <span className="field__label">{title}</span>
+      {mediaKey ? (
         <div className="media-preview">
-          <img className="question-media" src={mediaUrl(imageKey)} alt={`${label} picture`} />
+          {kind === 'image' ? (
+            <img className="question-media" src={mediaUrl(mediaKey)} alt={name} />
+          ) : (
+            <audio controls src={mediaUrl(mediaKey)} aria-label={name} />
+          )}
           <button type="button" className="link-button" onClick={() => onChange(null)}>
-            Remove picture
+            Remove {NOUN[kind]}
           </button>
         </div>
       ) : (
         <input
           type="file"
-          accept={IMAGE_ACCEPT}
-          aria-label={`${label} picture`}
+          accept={ACCEPT[kind]}
+          aria-label={name}
           disabled={uploading}
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -277,28 +326,66 @@ export function QuizEditorPage() {
                   onChange={(e) => updateQuestion(ri, qi, { prompt: e.target.value })}
                 />
               </label>
-              <ImagePicker
-                label={`Round ${ri + 1} question ${qi + 1}`}
-                imageKey={q.imageKey}
-                onChange={(imageKey) => updateQuestion(ri, qi, { imageKey })}
-              />
+              {q.kind === 'song' ? null : (
+                <MediaPicker
+                  kind="image"
+                  title="GIF or picture (optional)"
+                  label={`Round ${ri + 1} question ${qi + 1}`}
+                  mediaKey={q.imageKey}
+                  onChange={(imageKey) => updateQuestion(ri, qi, { imageKey })}
+                />
+              )}
               <label className="field">
                 <span className="field__label">Type</span>
                 <select
                   className="field__input"
                   value={q.kind}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const kind = isDraftKind(e.target.value) ? e.target.value : 'multipleChoice';
                     updateQuestion(ri, qi, {
-                      kind: e.target.value === 'freeText' ? 'freeText' : 'multipleChoice',
-                    })
-                  }
+                      kind,
+                      // A song needs no wording of its own; offer the usual one.
+                      ...(kind === 'song' && q.prompt.trim() === ''
+                        ? { prompt: 'Name that tune!' }
+                        : {}),
+                    });
+                  }}
                 >
                   <option value="multipleChoice">Multiple choice</option>
                   <option value="freeText">Type the answer</option>
+                  <option value="song">Name that tune</option>
                 </select>
               </label>
 
-              {q.kind === 'multipleChoice' ? (
+              {q.kind === 'song' ? (
+                <>
+                  <MediaPicker
+                    kind="audio"
+                    title="Song clip (plays on the host screen)"
+                    label={`Round ${ri + 1} question ${qi + 1}`}
+                    mediaKey={q.audioKey}
+                    onChange={(audioKey) => updateQuestion(ri, qi, { audioKey })}
+                  />
+                  <label className="field">
+                    <span className="field__label">Accepted titles (one per line)</span>
+                    <textarea
+                      className="field__input"
+                      rows={2}
+                      value={q.acceptedTitles}
+                      onChange={(e) => updateQuestion(ri, qi, { acceptedTitles: e.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field__label">Accepted artists (one per line)</span>
+                    <textarea
+                      className="field__input"
+                      rows={2}
+                      value={q.acceptedArtists}
+                      onChange={(e) => updateQuestion(ri, qi, { acceptedArtists: e.target.value })}
+                    />
+                  </label>
+                </>
+              ) : q.kind === 'multipleChoice' ? (
                 <div role="group" aria-label={`Round ${ri + 1} question ${qi + 1} choices`}>
                   {q.choices.map((choice, ci) => (
                     <div key={ci} className="choice-editor">

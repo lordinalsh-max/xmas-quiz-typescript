@@ -112,6 +112,45 @@ describe('Host: running a game', () => {
     expect(h.connection().sent).toEqual([{ type: 'host.command', command: 'startGame' }]);
   });
 
+  it('plays a song clip on the host screen: on open, stopped on close, again on reveal', () => {
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const pause = jest
+      .spyOn(HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(() => undefined);
+    const song: PublicQuestion = {
+      kind: 'song',
+      index: 0,
+      roundIndex: 0,
+      roundTitle: 'Music',
+      prompt: 'Name that tune!',
+      audio: { url: '/media/clip.mp3' },
+      timeLimitSeconds: 20,
+    };
+    const h = renderApp('/host/game/g1', hosting);
+    const conn = h.connection();
+    conn.receive({ type: 'game.state', state: lobby, serverNow: 1_000_000 });
+    conn.receive({
+      type: 'question.opened',
+      question: song,
+      deadline: 1_020_000,
+      serverNow: 1_000_000,
+    });
+
+    expect(screen.getByLabelText('Song clip')).toHaveAttribute('src', '/media/clip.mp3');
+    expect(play).toHaveBeenCalledTimes(1);
+    conn.receive({ type: 'question.closed', questionIndex: 0 });
+    expect(pause).toHaveBeenCalled();
+    conn.receive({
+      type: 'answer.revealed',
+      questionIndex: 0,
+      correctAnswer: 'Last Christmas by Wham!',
+    });
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Answer: Last Christmas by Wham!')).toBeInTheDocument();
+    play.mockRestore();
+    pause.mockRestore();
+  });
+
   it('follows the game: question, progress, reveal, scores', () => {
     const h = renderApp('/host/game/g1', hosting);
     const conn = h.connection();
@@ -243,6 +282,67 @@ describe('Host: quiz editor', () => {
 
     expect(h.api.createQuiz).toHaveBeenCalledWith('mince-pies', exampleQuiz);
     expect(await screen.findByRole('heading', { name: 'Your quizzes' })).toBeInTheDocument();
+  });
+
+  it('builds a song question from an uploaded clip and accepted titles and artists', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.uploadMedia.mockResolvedValue('media/clip.mp3');
+      api.createQuiz.mockResolvedValue({
+        quizId: 'q1',
+        title: 'T',
+        questionCount: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      api.listQuizzes.mockResolvedValue([]);
+    });
+    await user.type(screen.getByLabelText('Quiz title'), 'Tunes');
+    await user.selectOptions(screen.getByLabelText('Type'), 'Name that tune');
+    expect(screen.getByLabelText('Question')).toHaveValue('Name that tune!');
+    expect(screen.queryByLabelText('Round 1 question 1 picture')).not.toBeInTheDocument();
+    const clip = new File(['ID3'], 'clip.mp3', { type: 'audio/mpeg' });
+    await user.upload(screen.getByLabelText('Round 1 question 1 clip'), clip);
+    expect(await screen.findByLabelText('Round 1 question 1 clip')).toHaveAttribute(
+      'src',
+      '/media/clip.mp3',
+    );
+    await user.type(screen.getByLabelText('Accepted titles (one per line)'), 'Last Christmas');
+    await user.type(
+      screen.getByLabelText('Accepted artists (one per line)'),
+      'Wham!{enter}George Michael',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    expect(h.api.createQuiz).toHaveBeenCalledWith('mince-pies', {
+      title: 'Tunes',
+      rounds: [
+        {
+          title: 'Round 1',
+          questions: [
+            {
+              kind: 'song',
+              prompt: 'Name that tune!',
+              audio: { key: 'media/clip.mp3' },
+              acceptedTitles: ['Last Christmas'],
+              acceptedArtists: ['Wham!', 'George Michael'],
+              timeLimitSeconds: 20,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('asks for a clip before saving a song question', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/quizzes/new', ({ session }) => session.setHostKey('mince-pies'));
+    await user.type(screen.getByLabelText('Quiz title'), 'Tunes');
+    await user.selectOptions(screen.getByLabelText('Type'), 'Name that tune');
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Round 1, question 1, audio');
+    expect(h.api.createQuiz).not.toHaveBeenCalled();
   });
 
   it('builds a free-text question from one accepted answer per line', async () => {

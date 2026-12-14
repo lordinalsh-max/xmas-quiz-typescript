@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { LEGAL_HOST_COMMANDS, type ConnectQuery, type HostCommand } from '@xmas-quiz/shared';
 import {
@@ -167,7 +167,14 @@ function HostStage({ view, joinUrl }: { view: GameView; joinUrl: string }) {
               clockOffsetMs={view.clockOffsetMs}
             />
           ) : null}
-          {view.question.image ? (
+          {view.question.kind === 'song' ? (
+            <SongPlayer
+              key={view.question.index}
+              url={view.question.audio.url}
+              phase={view.phase}
+            />
+          ) : null}
+          {view.question.kind !== 'song' && view.question.image ? (
             <img className="question-media" src={view.question.image.url} alt="Question picture" />
           ) : null}
           <h1 className="question">{view.question.prompt}</h1>
@@ -212,4 +219,41 @@ function HostStage({ view, joinUrl }: { view: GameView; joinUrl: string }) {
         </section>
       );
   }
+}
+
+/**
+ * Plays a song question's clip through the host's speakers (players' phones stay silent, so
+ * everyone hears one clip in sync). It starts when the question opens — the host has just
+ * clicked "Show the question", which browsers count as permission to play sound — stops when
+ * answers close, and plays again at the reveal. If the browser still blocks it, the button works.
+ */
+function SongPlayer({ url, phase }: { url: string; phase: GameView['phase'] }) {
+  // useRef: a handle on the real <audio> element that survives re-renders (no Python analogue;
+  // think of it as an instance attribute React keeps for this component).
+  const audio = useRef<HTMLAudioElement>(null);
+  const [blocked, setBlocked] = useState(false);
+
+  const playFromStart = () => {
+    const el = audio.current;
+    if (!el) return;
+    el.currentTime = 0;
+    el.play().then(
+      () => setBlocked(false),
+      () => setBlocked(true),
+    );
+  };
+
+  useEffect(() => {
+    if (phase === 'QUESTION_OPEN' || phase === 'ANSWER_REVEALED') playFromStart();
+    else audio.current?.pause();
+  }, [phase]);
+
+  return (
+    <div className="song-player">
+      <audio ref={audio} src={url} preload="auto" aria-label="Song clip" />
+      <button type="button" className="button" onClick={playFromStart}>
+        ▶ Play {blocked ? 'the clip' : 'again'}
+      </button>
+    </div>
+  );
 }

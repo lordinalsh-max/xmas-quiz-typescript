@@ -72,6 +72,10 @@ via `ROUND_INTRO`; `next` is also allowed from `ANSWER_REVEALED` (skip the score
 Correct = 1000 + speed bonus `round(500 × (1 − elapsed/limit))` clamped 0..500. Answers in the
 1.5 s grace period after the deadline score the base 1000 only.
 
+Song questions (Phase 9, ADR 0014) mark title and artist separately: each right half is worth
+half of (1000 + speed bonus), rounded. Marking returns a fraction (0, 0.5, 1); multiple choice
+and free text are always 0 or 1, so their scores are unchanged.
+
 Free text is normalised (Unicode accents removed, case, punctuation, `&` → "and", leading
 "the/a/an") and matched against the accepted answers. One edit is forgiven for accepted answers
 of 5+ characters that aren't numbers. Two edits are **not** forgiven, because that would make
@@ -122,7 +126,7 @@ creation; connections after 3 h (API Gateway's 2 h connection limit plus slack).
 
 ## WebSocket protocol
 
-Client → server: `sync`, `ping`, `player.submitAnswer`, `host.command`.
+Client → server: `sync`, `ping`, `player.submitAnswer` (answer kinds `choice`, `text`, `song`), `host.command`.
 Server → client: `game.state`, `lobby.playerJoined`, `round.started`, `question.opened`, `answer.ack`,
 `answers.progress`, `question.closed`, `answer.revealed`, `scoreboard.updated`,
 `game.finished`, `pong`, `error`.
@@ -159,7 +163,7 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 0001 single-table · 0002 WebSocket vs polling · 0003 Lambda vs containers ·
 0004 two test runners · 0005 OIDC · 0006 host-driven timing · 0007 DynamoDB Local in CI ·
 0008 Terraform environments · 0009 TypeScript 6 · 0010 promotion to prod · 0011 alarms and budget ·
-0012 application heartbeat · 0013 media uploads.
+0012 application heartbeat · 0013 media uploads · 0014 song questions.
 
 ## Phases
 

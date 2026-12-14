@@ -239,6 +239,12 @@ a {
   object-fit: contain;
 }
 
+.song-player {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 1rem;
+}
+
 .media-preview .question-media {
   max-height: 10rem;
   margin: 0.5rem 0;
