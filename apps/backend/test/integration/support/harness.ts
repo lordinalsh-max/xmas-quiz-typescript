@@ -4,6 +4,7 @@ import type { ServerMessage } from '@xmas-quiz/shared';
 import { StaticHostKeyVerifier } from '../../../src/adapters/hostKey.ts';
 import type { AppDeps } from '../../../src/app/deps.ts';
 import { GameRepository } from '../../../src/data/gameRepository.ts';
+import { LibraryRepository } from '../../../src/data/libraryRepository.ts';
 import { QuizRepository } from '../../../src/data/quizRepository.ts';
 import type { WsConnectEvent, WsEvent } from '../../../src/handlers/ws.ts';
 import type {
@@ -135,6 +136,7 @@ export function createHarness(table: TestTable): Harness {
     deps: {
       quizzes: new QuizRepository(table.db, table.tableName),
       games: new GameRepository(table.db, table.tableName),
+      library: new LibraryRepository(table.db, table.tableName),
       broadcaster,
       clock,
       ids: new SequenceIds(),

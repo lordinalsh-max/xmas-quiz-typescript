@@ -2,11 +2,13 @@ import {
   isMediaContentType,
   MEDIA_MAX_BYTES,
   mediaKindOf,
+  type AddLibraryEntryRequest,
   type ApiError,
   type ApiErrorCode,
   type CreateGameResponse,
   type JoinGameRequest,
   type JoinGameResponse,
+  type LibraryEntry,
   type QuizInput,
   type QuizSummaryResponse,
   type UploadUrlResponse,
@@ -37,6 +39,10 @@ export interface ApiClient {
   createGame(hostKey: string, quizId: string): Promise<CreateGameResponse>;
   /** Uploads a GIF/picture or song clip and returns its media key for the quiz. */
   uploadMedia(hostKey: string, file: File): Promise<string>;
+  listLibrary(hostKey: string): Promise<LibraryEntry[]>;
+  addLibraryEntry(hostKey: string, entry: AddLibraryEntryRequest): Promise<LibraryEntry>;
+  /** Removes the entry from the library; quizzes already using the file keep it. */
+  deleteLibraryEntry(hostKey: string, entry: Pick<LibraryEntry, 'folder' | 'name'>): Promise<void>;
 }
 
 export function createApiClient(baseUrl: string, fetchImpl: typeof fetch = fetch): ApiClient {
@@ -104,6 +110,17 @@ export function createApiClient(baseUrl: string, fetchImpl: typeof fetch = fetch
 
   return {
     uploadMedia,
+    listLibrary: async (hostKey) =>
+      (await call<{ entries: LibraryEntry[] }>('/media/library', { hostKey })).entries,
+    addLibraryEntry: (hostKey, entry) =>
+      call('/media/library', { method: 'POST', hostKey, body: JSON.stringify(entry) }),
+    deleteLibraryEntry: async (hostKey, { folder, name }) => {
+      await call<unknown>('/media/library/delete', {
+        method: 'POST',
+        hostKey,
+        body: JSON.stringify({ folder, name }),
+      });
+    },
     joinGame: (request) => call('/games/join', { method: 'POST', body: JSON.stringify(request) }),
     listQuizzes: async (hostKey) =>
       (await call<{ quizzes: QuizSummaryResponse[] }>('/quizzes', { hostKey })).quizzes,

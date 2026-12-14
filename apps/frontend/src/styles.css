@@ -488,3 +488,90 @@ a {
   width: 28px;
   height: 28px;
 }
+
+/* -------------------------------------------------------------- media library */
+
+.drop-zone {
+  border: 2px dashed currentColor;
+  border-radius: 12px;
+  padding: 1rem;
+  margin: 1rem 0;
+  opacity: 0.85;
+}
+
+.drop-zone--active {
+  opacity: 1;
+  background: var(--bg-raised);
+}
+
+.upload-queue {
+  list-style: none;
+  padding: 0;
+}
+
+.upload-status--failed {
+  color: var(--danger);
+}
+
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.library-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.library-item audio {
+  width: 100%;
+}
+
+.library-thumb {
+  width: 100%;
+  max-height: 7rem;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.library-panel {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin-top: 0.5rem;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.library-options {
+  list-style: none;
+  padding: 0;
+  margin: 0.25rem 0;
+}
+
+.library-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.25rem;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.library-option .library-thumb {
+  width: 4rem;
+  height: 2.5rem;
+}
+
+.folder-import {
+  margin-top: 1rem;
+}

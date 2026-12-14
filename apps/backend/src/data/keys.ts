@@ -41,7 +41,18 @@ export const keys = {
    * GSIs are eventually consistent and a client sends `sync` immediately after connecting.
    */
   connection: (connectionId: string): Key => ({ PK: `CONN#${connectionId}`, SK: 'CONN' }),
+  /**
+   * One media-library entry. All entries share one partition (a family library is hundreds of
+   * items, far below a partition's limits) and sort by folder, then name. The key parts are
+   * normalised (see libraryService), so "home alone" and "Home Alone" are the same entry.
+   */
+  libraryEntry: (folderKey: string, nameKey: string): Key => ({
+    PK: LIBRARY_PK,
+    SK: `ENTRY#${folderKey}#${nameKey}`,
+  }),
 } as const;
+
+export const LIBRARY_PK = 'LIBRARY';
 
 export const gamePk = (gameId: string): string => `GAME#${gameId}`;
 

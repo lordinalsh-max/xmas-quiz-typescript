@@ -115,3 +115,11 @@ export function parseItem<T>(schema: z.ZodType<T>, item: unknown, what: string):
   }
   return result.data;
 }
+
+export const LibraryEntryItemSchema = z.object({
+  folder: z.string(),
+  name: z.string(),
+  kind: z.enum(['image', 'audio']),
+  key: z.string(),
+  uploadedAt: z.number(),
+});

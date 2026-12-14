@@ -155,6 +155,9 @@ function QuizList({ hostKey, onLock }: { hostKey: string; onLock: () => void }) 
         <Link className="button" to="/host/quizzes/new">
           Create a quiz
         </Link>
+        <Link className="button" to="/host/library">
+          Media library
+        </Link>
         <button type="button" className="link-button" onClick={onLock}>
           Lock host mode
         </button>

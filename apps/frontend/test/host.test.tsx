@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { PublicGameState, PublicQuestion } from '@xmas-quiz/shared';
+import type { LibraryEntry, PublicGameState, PublicQuestion } from '@xmas-quiz/shared';
 import { ApiRequestError } from '../src/api/client.ts';
 import { exampleQuiz } from '../src/host/exampleQuiz.ts';
 import { renderApp, type Harness } from './harness.tsx';
@@ -199,6 +199,119 @@ describe('Host: running a game', () => {
 });
 
 describe('Host: quiz editor', () => {
+  const libraryEntries = [
+    { folder: 'Films', name: 'Home Alone', kind: 'image', key: 'media/ha.gif', uploadedAt: 1 },
+    { folder: 'Films', name: 'Elf', kind: 'image', key: 'media/elf.gif', uploadedAt: 1 },
+    { folder: 'Films', name: 'The Grinch', kind: 'image', key: 'media/gr.gif', uploadedAt: 1 },
+    { folder: 'Films', name: 'Love Actually', kind: 'image', key: 'media/la.gif', uploadedAt: 1 },
+    { folder: 'Films', name: 'Die Hard', kind: 'image', key: 'media/dh.gif', uploadedAt: 1 },
+    {
+      folder: 'Songs',
+      name: 'Last Christmas - Wham!',
+      kind: 'audio',
+      key: 'media/lc.mp3',
+      uploadedAt: 1,
+    },
+    { folder: 'Songs', name: 'Silent Night', kind: 'audio', key: 'media/sn.mp3', uploadedAt: 1 },
+  ] as const satisfies readonly LibraryEntry[];
+
+  const savedQuestions = (h: Harness) => {
+    const quiz = h.api.createQuiz.mock.calls[0]?.[1];
+    return quiz?.rounds[0]?.questions ?? [];
+  };
+
+  function editorWithLibrary() {
+    return renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.listLibrary.mockResolvedValue([...libraryEntries]);
+      api.createQuiz.mockResolvedValue({
+        quizId: 'q1',
+        title: 'T',
+        questionCount: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      api.listQuizzes.mockResolvedValue([]);
+    });
+  }
+
+  it('suggests the library GIF matching the answer and uses its key', async () => {
+    const user = userEvent.setup();
+    const h = editorWithLibrary();
+    await user.type(screen.getByLabelText('Quiz title'), 'Films');
+    await user.type(screen.getByLabelText('Question'), 'Which film is this?');
+    await user.selectOptions(screen.getByLabelText('Type'), 'Type the answer');
+    await user.type(screen.getByLabelText('Accepted answers (one per line)'), 'home alone');
+    await user.click(screen.getByRole('button', { name: 'Choose from library' }));
+
+    const panel = screen.getByRole('region', { name: 'Round 1 question 1 picture library' });
+    const suggestion = within(panel).getByRole('button', { name: /⭐ Films \/ Home Alone/ });
+    // Only pictures are offered for a picture, and the search narrows the rest.
+    expect(within(panel).queryByText(/Silent Night/)).not.toBeInTheDocument();
+    await user.type(within(panel).getByRole('searchbox'), 'grinch');
+    expect(within(panel).getAllByRole('button')).toHaveLength(2); // suggestion + The Grinch
+    await user.click(suggestion);
+
+    expect(screen.getByText('From the library: Home Alone')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+    expect(savedQuestions(h)).toEqual([
+      expect.objectContaining({ kind: 'freeText', image: { key: 'media/ha.gif' } }),
+    ]);
+  });
+
+  it('builds a round of picture questions from a library folder', async () => {
+    const user = userEvent.setup();
+    const h = editorWithLibrary();
+    await user.type(screen.getByLabelText('Quiz title'), 'Films');
+    await user.click(await screen.findByRole('button', { name: 'Add questions from a folder' }));
+    await user.selectOptions(screen.getByLabelText('Picture questions are'), 'multipleChoice');
+    await user.click(screen.getByRole('button', { name: 'Add 5 questions' }));
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    const questions = savedQuestions(h);
+    // The untouched blank question was replaced, not kept.
+    expect(questions).toHaveLength(5);
+    for (const q of questions) {
+      if (q.kind !== 'multipleChoice' || !q.image) throw new Error('expected a picture question');
+      expect(q.prompt).toBe('Which film is this?');
+      expect(q.choices).toHaveLength(4);
+      const answer = libraryEntries.find((e) => e.key === q.image?.key)?.name;
+      expect(q.choices[q.correctIndex]).toBe(answer);
+    }
+  });
+
+  it('builds song questions with title and artist from the file names', async () => {
+    const user = userEvent.setup();
+    const h = editorWithLibrary();
+    await user.type(screen.getByLabelText('Quiz title'), 'Tunes');
+    await user.click(await screen.findByRole('button', { name: 'Add questions from a folder' }));
+    await user.selectOptions(screen.getByLabelText('Library folder'), 'Songs');
+    expect(screen.queryByLabelText('Picture questions are')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add 2 questions' }));
+
+    // "Silent Night" has no " - Artist", so saving asks for the artist.
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Round 1, question 2, acceptedArtists');
+    const [, silentNightArtists] = screen.getAllByLabelText('Accepted artists (one per line)');
+    if (!silentNightArtists) throw new Error('expected two song questions');
+    await user.type(silentNightArtists, 'Bing Crosby');
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    expect(savedQuestions(h)).toEqual([
+      expect.objectContaining({
+        kind: 'song',
+        audio: { key: 'media/lc.mp3' },
+        acceptedTitles: ['Last Christmas'],
+        acceptedArtists: ['Wham!'],
+      }),
+      expect.objectContaining({
+        kind: 'song',
+        acceptedTitles: ['Silent Night'],
+        acceptedArtists: ['Bing Crosby'],
+      }),
+    ]);
+  });
+
   it('uploads a GIF for a question and saves its key', async () => {
     const user = userEvent.setup();
     const h = renderApp('/host/quizzes/new', ({ session, api }) => {

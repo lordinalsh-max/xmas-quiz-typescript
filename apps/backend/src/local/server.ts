@@ -31,6 +31,7 @@ import { cryptoIds, systemClock } from '../adapters/system.ts';
 import type { AppDeps } from '../app/deps.ts';
 import { createDynamoClient, toDocumentClient } from '../data/dynamo.ts';
 import { GameRepository } from '../data/gameRepository.ts';
+import { LibraryRepository } from '../data/libraryRepository.ts';
 import { QuizRepository } from '../data/quizRepository.ts';
 import { tableDefinition } from '../data/tableDefinition.ts';
 import { createCreateGameHandler } from '../handlers/createGame.ts';
@@ -86,6 +87,7 @@ const media = new LocalMediaStore(MEDIA_DIR, `http://localhost:${String(PORT)}/m
 const deps: AppDeps = {
   quizzes: new QuizRepository(db, TABLE_NAME),
   games: new GameRepository(db, TABLE_NAME),
+  library: new LibraryRepository(db, TABLE_NAME),
   broadcaster,
   clock: systemClock,
   ids: cryptoIds,
@@ -137,6 +139,19 @@ const httpRoutes: {
     params: [],
     handler: createQuizApiHandler(getDeps),
   },
+  ...(
+    [
+      ['GET', 'GET /media/library', /^\/media\/library$/],
+      ['POST', 'POST /media/library', /^\/media\/library$/],
+      ['POST', 'POST /media/library/delete', /^\/media\/library\/delete$/],
+    ] as const
+  ).map(([method, routeKey, pattern]) => ({
+    method,
+    pattern,
+    routeKey,
+    params: [],
+    handler: createQuizApiHandler(getDeps),
+  })),
   {
     method: 'POST',
     pattern: /^\/games$/,
@@ -182,7 +197,7 @@ async function handleHttp(req: http.IncomingMessage, res: http.ServerResponse): 
     return;
   }
 
-  // S3's part: the presigned upload form, and CloudFront's part: serving /media/*.
+  // S3's part: the presigned upload form.
   if (method === 'POST' && url.pathname === '/media-upload') {
     // Node's fetch needs `duplex: 'half'` to stream a request body; the DOM types omit it.
     const init: RequestInit & { duplex: 'half' } = {
@@ -195,12 +210,6 @@ async function handleHttp(req: http.IncomingMessage, res: http.ServerResponse): 
     const status = await media.acceptUpload(await request.formData());
     res.writeHead(status, corsHeaders).end();
     console.log(`POST /media-upload -> ${String(status)}`);
-    return;
-  }
-  if (method === 'GET' && url.pathname.startsWith('/media/')) {
-    const file = await media.read(url.pathname.slice(1));
-    if (file) res.writeHead(200, { 'content-type': file.contentType }).end(file.body);
-    else res.writeHead(404).end();
     return;
   }
 
@@ -230,6 +239,16 @@ async function handleHttp(req: http.IncomingMessage, res: http.ServerResponse): 
     res.end(result.body ?? '');
     console.log(`${method} ${url.pathname} -> ${String(result.statusCode)}`);
     return;
+  }
+
+  // CloudFront's part: uploaded files under /media/*. Checked after the API routes, because
+  // GET /media/library is an API route here (in AWS the API has its own domain).
+  if (method === 'GET' && url.pathname.startsWith('/media/')) {
+    const file = await media.read(url.pathname.slice(1));
+    if (file) {
+      res.writeHead(200, { 'content-type': file.contentType }).end(file.body);
+      return;
+    }
   }
 
   res.writeHead(404, { ...corsHeaders, 'content-type': 'application/json' });

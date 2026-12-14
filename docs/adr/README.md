@@ -19,3 +19,4 @@ its consequences. Each is under a page. Status is one of Proposed, Accepted, Sup
 | [0012](0012-application-heartbeat.md)    | Application-level heartbeat from client   | Accepted |
 | [0013](0013-media-uploads.md)            | Quiz media: own S3, served same-origin    | Accepted |
 | [0014](0014-song-questions.md)           | Song questions: host audio, split marking | Accepted |
+| [0015](0015-media-library.md)            | Media library: named index, opaque URLs   | Accepted |

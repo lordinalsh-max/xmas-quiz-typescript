@@ -5,6 +5,7 @@ import { cryptoIds, systemClock } from '../adapters/system.ts';
 import type { AppDeps } from '../app/deps.ts';
 import { createDynamoClient, toDocumentClient } from '../data/dynamo.ts';
 import { GameRepository } from '../data/gameRepository.ts';
+import { LibraryRepository } from '../data/libraryRepository.ts';
 import { QuizRepository } from '../data/quizRepository.ts';
 import { log } from '../logger.ts';
 import type { Broadcaster, MediaStore } from '../ports.ts';
@@ -40,6 +41,7 @@ export function getDeps(options: DepsOptions = {}): AppDeps {
   const built: AppDeps = {
     quizzes: new QuizRepository(db, env.TABLE_NAME),
     games: new GameRepository(db, env.TABLE_NAME),
+    library: new LibraryRepository(db, env.TABLE_NAME),
     broadcaster: env.WS_CALLBACK_URL
       ? new ApiGatewayBroadcaster(env.WS_CALLBACK_URL)
       : noBroadcaster,

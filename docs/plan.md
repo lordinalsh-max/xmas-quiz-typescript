@@ -101,6 +101,8 @@ Stretch: host override.
 | AP13 | All answers for a question                      |
 | AP14 | Scoreboard                                      |
 | AP15 | Expire games (TTL)                              |
+| AP16 | List the media library                          |
+| AP17 | Add, replace or remove a library entry          |
 
 As built in Phase 3 (`apps/backend/src/data/keys.ts`; rationale in ADR 0001):
 
@@ -115,6 +117,7 @@ As built in Phase 3 (`apps/backend/src/data/keys.ts`; rationale in ADR 0001):
 | Answer            | `GAME#<id>`   | `ANSWER#<qIdx:03>#<playerId>` | Conditional put = one answer each (AP12)             |
 | Connection (game) | `GAME#<id>`   | `CONN#<connId>`               | Broadcast list (AP9)                                 |
 | Connection lookup | `CONN#<id>`   | `CONN`                        | connectionId → game, strongly consistent (AP10)      |
+| Library entry     | `LIBRARY`     | `ENTRY#<folder>#<name>`       | Normalised keys; Query lists all (AP16), put (AP17)  |
 
 Changes from the original draft: the quiz is one item instead of one item per question (it is
 always read and written whole); GSI1 is replaced by the dedicated sparse `QuizList` index;
@@ -163,7 +166,7 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 0001 single-table · 0002 WebSocket vs polling · 0003 Lambda vs containers ·
 0004 two test runners · 0005 OIDC · 0006 host-driven timing · 0007 DynamoDB Local in CI ·
 0008 Terraform environments · 0009 TypeScript 6 · 0010 promotion to prod · 0011 alarms and budget ·
-0012 application heartbeat · 0013 media uploads · 0014 song questions.
+0012 application heartbeat · 0013 media uploads · 0014 song questions · 0015 media library.
 
 ## Phases
 
@@ -176,3 +179,4 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 7. Wireshark guide + heartbeat.
 8. Media uploads; GIF/picture on any question ("which film is this?").
 9. Song questions: clip plays on the host screen; title and artist marked separately.
+10. Media library: bulk upload named files, choose them in the editor, build rounds from a folder.
