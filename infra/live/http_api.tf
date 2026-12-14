@@ -1,12 +1,16 @@
 # REST endpoints (ADR 0002): request/response operations outside the live game.
 locals {
   http_routes = {
-    "GET /health"           = "health"
-    "POST /quizzes"         = "quiz-api"
-    "GET /quizzes"          = "quiz-api"
-    "GET /quizzes/{quizId}" = "quiz-api"
-    "POST /games"           = "create-game"
-    "POST /games/join"      = "join-game"
+    "GET /health"                = "health"
+    "POST /quizzes"              = "quiz-api"
+    "GET /quizzes"               = "quiz-api"
+    "GET /quizzes/{quizId}"      = "quiz-api"
+    "POST /media/upload-url"     = "quiz-api"
+    "GET /media/library"         = "quiz-api"
+    "POST /media/library"        = "quiz-api"
+    "POST /media/library/delete" = "quiz-api"
+    "POST /games"                = "create-game"
+    "POST /games/join"           = "join-game"
   }
   http_functions = toset(values(local.http_routes))
 }

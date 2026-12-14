@@ -27,6 +27,11 @@ function devConfigJson(): Plugin {
 
 export default defineConfig({
   plugins: [react(), devConfigJson()],
+  // Uploaded media is same-origin in production (CloudFront serves /media/*); locally the
+  // backend dev server stores it, so forward those requests there.
+  server: {
+    proxy: { '/media': process.env['XMAS_MEDIA_ORIGIN'] ?? 'http://localhost:3001' },
+  },
   build: {
     outDir: 'dist',
     sourcemap: true,

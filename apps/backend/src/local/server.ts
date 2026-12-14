@@ -15,6 +15,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
@@ -28,6 +31,7 @@ import { cryptoIds, systemClock } from '../adapters/system.ts';
 import type { AppDeps } from '../app/deps.ts';
 import { createDynamoClient, toDocumentClient } from '../data/dynamo.ts';
 import { GameRepository } from '../data/gameRepository.ts';
+import { LibraryRepository } from '../data/libraryRepository.ts';
 import { QuizRepository } from '../data/quizRepository.ts';
 import { tableDefinition } from '../data/tableDefinition.ts';
 import { createCreateGameHandler } from '../handlers/createGame.ts';
@@ -43,6 +47,7 @@ import {
   type WsEvent,
 } from '../handlers/ws.ts';
 import { log } from '../logger.ts';
+import { LocalMediaStore } from './localMediaStore.ts';
 import type { Broadcaster, SendResult } from '../ports.ts';
 import { hashToken } from '../security.ts';
 
@@ -52,6 +57,10 @@ const TABLE_NAME = process.env['TABLE_NAME'] ?? 'xmas-quiz-local';
 const DYNAMODB_ENDPOINT = process.env['DYNAMODB_ENDPOINT'] ?? 'http://localhost:8000';
 const HOST_PASSPHRASE = process.env['HOST_PASSPHRASE'] ?? 'local-dev-passphrase';
 const WS_IDLE_TIMEOUT_MS = Number(process.env['WS_IDLE_TIMEOUT_MS'] ?? 10 * 60 * 1000);
+/** Uploaded GIFs and clips (git-ignored). The Vite dev server proxies /media here. */
+const MEDIA_DIR =
+  process.env['MEDIA_DIR'] ??
+  path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.media');
 
 // ------------------------------------------------------------------ broadcaster
 
@@ -74,13 +83,16 @@ const db = toDocumentClient(client);
 await ensureTable();
 
 const broadcaster = new LocalBroadcaster();
+const media = new LocalMediaStore(MEDIA_DIR, `http://localhost:${String(PORT)}/media-upload`);
 const deps: AppDeps = {
   quizzes: new QuizRepository(db, TABLE_NAME),
   games: new GameRepository(db, TABLE_NAME),
+  library: new LibraryRepository(db, TABLE_NAME),
   broadcaster,
   clock: systemClock,
   ids: cryptoIds,
   hostKey: new StaticHostKeyVerifier(hashToken(HOST_PASSPHRASE)),
+  media,
   log,
 };
 const getDeps = () => deps;
@@ -120,6 +132,26 @@ const httpRoutes: {
     params: ['quizId'],
     handler: createQuizApiHandler(getDeps),
   },
+  {
+    method: 'POST',
+    pattern: /^\/media\/upload-url$/,
+    routeKey: 'POST /media/upload-url',
+    params: [],
+    handler: createQuizApiHandler(getDeps),
+  },
+  ...(
+    [
+      ['GET', 'GET /media/library', /^\/media\/library$/],
+      ['POST', 'POST /media/library', /^\/media\/library$/],
+      ['POST', 'POST /media/library/delete', /^\/media\/library\/delete$/],
+    ] as const
+  ).map(([method, routeKey, pattern]) => ({
+    method,
+    pattern,
+    routeKey,
+    params: [],
+    handler: createQuizApiHandler(getDeps),
+  })),
   {
     method: 'POST',
     pattern: /^\/games$/,
@@ -165,6 +197,22 @@ async function handleHttp(req: http.IncomingMessage, res: http.ServerResponse): 
     return;
   }
 
+  // S3's part: the presigned upload form.
+  if (method === 'POST' && url.pathname === '/media-upload') {
+    // Node's fetch needs `duplex: 'half'` to stream a request body; the DOM types omit it.
+    const init: RequestInit & { duplex: 'half' } = {
+      method,
+      headers: { 'content-type': req.headers['content-type'] ?? '' },
+      body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
+      duplex: 'half',
+    };
+    const request = new Request(url, init);
+    const status = await media.acceptUpload(await request.formData());
+    res.writeHead(status, corsHeaders).end();
+    console.log(`POST /media-upload -> ${String(status)}`);
+    return;
+  }
+
   for (const route of httpRoutes) {
     const match = route.method === method ? route.pattern.exec(url.pathname) : null;
     if (!match) continue;
@@ -191,6 +239,16 @@ async function handleHttp(req: http.IncomingMessage, res: http.ServerResponse): 
     res.end(result.body ?? '');
     console.log(`${method} ${url.pathname} -> ${String(result.statusCode)}`);
     return;
+  }
+
+  // CloudFront's part: uploaded files under /media/*. Checked after the API routes, because
+  // GET /media/library is an API route here (in AWS the API has its own domain).
+  if (method === 'GET' && url.pathname.startsWith('/media/')) {
+    const file = await media.read(url.pathname.slice(1));
+    if (file) {
+      res.writeHead(200, { 'content-type': file.contentType }).end(file.body);
+      return;
+    }
   }
 
   res.writeHead(404, { ...corsHeaders, 'content-type': 'application/json' });

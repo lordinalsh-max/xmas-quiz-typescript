@@ -9,7 +9,12 @@ import {
 } from '@xmas-quiz/shared';
 import type { Connection, GameMeta } from '../data/items.ts';
 import { correctAnswerText } from '../domain/answerMatching.ts';
-import { scoreQuestion, validateSubmission, type AnswerResult } from '../domain/answers.ts';
+import {
+  scoreQuestion,
+  validateSubmission,
+  yourResult,
+  type AnswerResult,
+} from '../domain/answers.ts';
 import { currentQuestionIndex, layoutOf, transition } from '../domain/gameState.ts';
 import { questionAt, toPublicQuestion } from '../domain/quizNavigation.ts';
 import { err, ok, type Result } from '../domain/result.ts';
@@ -142,9 +147,7 @@ export class LiveService {
         ? {
             questionIndex: state.questionIndex,
             correctAnswer: correctAnswerText(entry.question),
-            ...(connection.role === 'player'
-              ? { you: { correct: mine?.correct ?? false, points: mine?.points ?? 0 } }
-              : {}),
+            ...(connection.role === 'player' ? { you: yourResult(entry.question, mine) } : {}),
           }
         : null;
 
@@ -306,7 +309,14 @@ export class LiveService {
           } as const;
           if (c.role === 'host') return base;
           const mine = byPlayer.get(c.playerId);
-          return { ...base, you: { correct: mine?.correct ?? false, points: mine?.points ?? 0 } };
+          return {
+            ...base,
+            you: {
+              correct: mine?.correct ?? false,
+              points: mine?.points ?? 0,
+              ...(mine?.parts ? { parts: mine.parts } : {}),
+            },
+          };
         });
       }
       case 'SCOREBOARD': {

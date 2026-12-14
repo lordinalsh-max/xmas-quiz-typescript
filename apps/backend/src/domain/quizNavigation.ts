@@ -1,4 +1,4 @@
-import type { PublicQuestion, Question, QuizInput } from '@xmas-quiz/shared';
+import { mediaUrl, type PublicQuestion, type Question, type QuizInput } from '@xmas-quiz/shared';
 
 export interface QuestionEntry {
   readonly index: number;
@@ -31,8 +31,15 @@ export function toPublicQuestion(entry: QuestionEntry): PublicQuestion {
   };
   switch (question.kind) {
     case 'multipleChoice':
-      return { kind: 'multipleChoice', ...common, choices: question.choices };
+      return { kind: 'multipleChoice', ...common, choices: question.choices, ...imageOf(question) };
     case 'freeText':
-      return { kind: 'freeText', ...common };
+      return { kind: 'freeText', ...common, ...imageOf(question) };
+    case 'song':
+      return { kind: 'song', ...common, audio: { url: mediaUrl(question.audio.key) } };
   }
+}
+
+/** Spread-if-present: with exactOptionalPropertyTypes, `image: undefined` is not allowed. */
+function imageOf(question: { readonly image?: { readonly key: string } | undefined }) {
+  return question.image ? { image: { url: mediaUrl(question.image.key) } } : {};
 }

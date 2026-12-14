@@ -4,9 +4,18 @@ import type { ServerMessage } from '@xmas-quiz/shared';
 import { StaticHostKeyVerifier } from '../../../src/adapters/hostKey.ts';
 import type { AppDeps } from '../../../src/app/deps.ts';
 import { GameRepository } from '../../../src/data/gameRepository.ts';
+import { LibraryRepository } from '../../../src/data/libraryRepository.ts';
 import { QuizRepository } from '../../../src/data/quizRepository.ts';
 import type { WsConnectEvent, WsEvent } from '../../../src/handlers/ws.ts';
-import type { Broadcaster, Clock, IdSource, Log, SendResult } from '../../../src/ports.ts';
+import type {
+  Broadcaster,
+  Clock,
+  IdSource,
+  Log,
+  MediaStore,
+  PresignedUpload,
+  SendResult,
+} from '../../../src/ports.ts';
 import { hashToken } from '../../../src/security.ts';
 import type { TestTable } from './dynamoLocal.ts';
 
@@ -87,6 +96,22 @@ export class SequenceIds implements IdSource {
   }
 }
 
+/** Records what would have been signed instead of calling S3. */
+export class FakeMediaStore implements MediaStore {
+  readonly plans: { key: string; contentType: string; maxBytes: number }[] = [];
+  presignUpload(plan: {
+    key: string;
+    contentType: string;
+    maxBytes: number;
+  }): Promise<PresignedUpload> {
+    this.plans.push(plan);
+    return Promise.resolve({
+      url: 'https://media.example.test/',
+      fields: { key: plan.key, 'Content-Type': plan.contentType },
+    });
+  }
+}
+
 export const silentLog: Log = {
   info: () => undefined,
   warn: () => undefined,
@@ -97,21 +122,26 @@ export interface Harness {
   readonly deps: AppDeps;
   readonly broadcaster: RecordingBroadcaster;
   readonly clock: FakeClock;
+  readonly media: FakeMediaStore;
 }
 
 export function createHarness(table: TestTable): Harness {
   const broadcaster = new RecordingBroadcaster();
   const clock = new FakeClock();
+  const media = new FakeMediaStore();
   return {
     broadcaster,
     clock,
+    media,
     deps: {
       quizzes: new QuizRepository(table.db, table.tableName),
       games: new GameRepository(table.db, table.tableName),
+      library: new LibraryRepository(table.db, table.tableName),
       broadcaster,
       clock,
       ids: new SequenceIds(),
       hostKey: new StaticHostKeyVerifier(hashToken(HOST_PASSPHRASE)),
+      media,
       log: silentLog,
     },
   };

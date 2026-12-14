@@ -211,3 +211,107 @@ describe('POST /games/join', () => {
     expect(parseBody(res)).toMatchObject({ error: { code: 'NAME_TAKEN' } });
   });
 });
+
+describe('POST /media/upload-url (host only)', () => {
+  const route = 'POST /media/upload-url';
+
+  it('rejects requests without the host passphrase', async () => {
+    const res = await quizApi(
+      httpEvent({ routeKey: route, body: { contentType: 'image/gif', sizeBytes: 10 } }),
+    );
+    expect(res.statusCode).toBe(401);
+  });
+
+  it.each([
+    ['an unsupported type', { contentType: 'text/html', sizeBytes: 10 }],
+    ['an oversized file', { contentType: 'image/gif', sizeBytes: 100 * 1024 * 1024 }],
+    ['no body', undefined],
+  ])('refuses %s', async (_label, body) => {
+    const res = await quizApi(httpEvent({ routeKey: route, body, headers: hostHeaders }));
+    expect(res.statusCode).toBe(400);
+    expect(parseBody(res)).toMatchObject({ error: { code: 'VALIDATION' } });
+  });
+
+  it('returns a signed form for a server-chosen key', async () => {
+    const res = await quizApi(
+      httpEvent({
+        routeKey: route,
+        body: { contentType: 'image/gif', sizeBytes: 1234 },
+        headers: hostHeaders,
+      }),
+    );
+    expect(res.statusCode).toBe(200);
+    const body = parseBody(res) as { key: string; url: string; fields: Record<string, string> };
+    expect(body.key).toMatch(/^media\/.+\.gif$/);
+    expect(body.url).toBe('https://media.example.test/');
+    expect(h.media.plans.at(-1)).toEqual({
+      key: body.key,
+      contentType: 'image/gif',
+      maxBytes: 8 * 1024 * 1024,
+    });
+  });
+});
+
+describe('media library (host only)', () => {
+  const get = () => quizApi(httpEvent({ routeKey: 'GET /media/library', headers: hostHeaders }));
+  const add = (body: unknown) =>
+    quizApi(httpEvent({ routeKey: 'POST /media/library', body, headers: hostHeaders }));
+  const remove = (body: unknown) =>
+    quizApi(httpEvent({ routeKey: 'POST /media/library/delete', body, headers: hostHeaders }));
+  const names = async () =>
+    (parseBody(await get()) as { entries: { folder: string; name: string; key: string }[] })
+      .entries;
+
+  it.each(['GET /media/library', 'POST /media/library', 'POST /media/library/delete'])(
+    'refuses %s without the host passphrase',
+    async (routeKey) => {
+      const res = await quizApi(httpEvent({ routeKey, body: {} }));
+      expect(res.statusCode).toBe(401);
+    },
+  );
+
+  it.each([
+    [
+      'a clip key filed as an image',
+      { folder: 'Films', name: 'Elf', kind: 'image', key: 'media/a.mp3' },
+    ],
+    [
+      'a name with no letters or numbers',
+      { folder: 'Films', name: '!!!', kind: 'image', key: 'media/a.gif' },
+    ],
+    ['no body', undefined],
+  ])('refuses %s', async (_label, body) => {
+    const res = await add(body);
+    expect(res.statusCode).toBe(400);
+    expect(parseBody(res)).toMatchObject({ error: { code: 'VALIDATION' } });
+  });
+
+  it('adds, replaces by normalised name, lists in folder order and removes entries', async () => {
+    const before = (await names()).length;
+    const first = await add({
+      folder: 'Songs',
+      name: 'Last Christmas - Wham!',
+      kind: 'audio',
+      key: 'media/s1.mp3',
+    });
+    expect(first.statusCode).toBe(201);
+    expect(parseBody(first)).toMatchObject({
+      name: 'Last Christmas - Wham!',
+      uploadedAt: h.clock.time,
+    });
+    await add({ folder: 'Films', name: 'Home Alone', kind: 'image', key: 'media/f1.gif' });
+    // Same folder and name once normalised: replaces the first upload rather than duplicating it.
+    await add({ folder: 'films', name: 'home alone!', kind: 'image', key: 'media/f2.gif' });
+
+    const entries = await names();
+    expect(entries).toHaveLength(before + 2);
+    expect(entries.map((e) => [e.folder, e.key])).toEqual([
+      ['films', 'media/f2.gif'],
+      ['Songs', 'media/s1.mp3'],
+    ]);
+
+    expect((await remove({ folder: 'Films', name: 'Home Alone' })).statusCode).toBe(204);
+    expect((await names()).map((e) => e.key)).toEqual(['media/s1.mp3']);
+    expect((await remove({ folder: 'Films' })).statusCode).toBe(400);
+  });
+});

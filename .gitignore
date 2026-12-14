@@ -48,3 +48,6 @@ infra/**/plan*.txt
 infra/**/apply*.txt
 infra/**/replan*.txt
 infra/live/.build/
+
+# locally uploaded quiz media (apps/backend/src/local)
+apps/backend/.media/

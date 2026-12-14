@@ -5,6 +5,7 @@ import { JoinPage } from './pages/JoinPage.tsx';
 import { PlayPage } from './pages/PlayPage.tsx';
 import { HostGamePage } from './pages/host/HostGamePage.tsx';
 import { HostPage } from './pages/host/HostPage.tsx';
+import { LibraryPage } from './pages/host/LibraryPage.tsx';
 import { QuizEditorPage } from './pages/host/QuizEditorPage.tsx';
 
 export function App() {
@@ -15,6 +16,7 @@ export function App() {
       <Route path="/play" element={<PlayPage />} />
       <Route path="/host" element={<HostPage />} />
       <Route path="/host/quizzes/new" element={<QuizEditorPage />} />
+      <Route path="/host/library" element={<LibraryPage />} />
       <Route path="/host/game/:gameId" element={<HostGamePage />} />
       <Route
         path="*"

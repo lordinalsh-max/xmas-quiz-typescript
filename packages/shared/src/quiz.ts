@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AudioRefSchema, ImageRefSchema } from './media.ts';
 
 /**
  * Quiz authoring schema — validated at the API boundary (create/update quiz) and reused by the
@@ -38,6 +39,8 @@ export const MultipleChoiceQuestionSchema = z
     prompt: Text,
     choices: z.array(ShortText).min(LIMITS.choicesMin).max(LIMITS.choicesMax),
     correctIndex: z.number().int().nonnegative(),
+    /** Optional picture or GIF shown above the question ("which film is this?"). */
+    image: ImageRefSchema.optional(),
     timeLimitSeconds: TimeLimitSeconds,
   })
   // Cross-field rule: zod's `refine` runs after the shape is valid.
@@ -50,12 +53,27 @@ export const FreeTextQuestionSchema = z.object({
   kind: z.literal('freeText'),
   prompt: Text,
   acceptedAnswers: z.array(ShortText).min(1).max(LIMITS.acceptedAnswersMax),
+  image: ImageRefSchema.optional(),
+  timeLimitSeconds: TimeLimitSeconds,
+});
+
+/**
+ * "Name that tune": a clip plays on the host's screen and players type the title and the
+ * artist. Each is marked on its own against its accepted answers, for half the points each.
+ */
+export const SongQuestionSchema = z.object({
+  kind: z.literal('song'),
+  prompt: Text.default('Name that tune!'),
+  audio: AudioRefSchema,
+  acceptedTitles: z.array(ShortText).min(1).max(LIMITS.acceptedAnswersMax),
+  acceptedArtists: z.array(ShortText).min(1).max(LIMITS.acceptedAnswersMax),
   timeLimitSeconds: TimeLimitSeconds,
 });
 
 export const QuestionSchema = z.discriminatedUnion('kind', [
   MultipleChoiceQuestionSchema,
   FreeTextQuestionSchema,
+  SongQuestionSchema,
 ]);
 
 export const RoundSchema = z.object({
@@ -78,9 +96,15 @@ export const QuizInputSchema = z
 /** `z.output` is the type *after* defaults/transforms run (so timeLimitSeconds is always set). */
 export type MultipleChoiceQuestion = z.output<typeof MultipleChoiceQuestionSchema>;
 export type FreeTextQuestion = z.output<typeof FreeTextQuestionSchema>;
+export type SongQuestion = z.output<typeof SongQuestionSchema>;
 export type Question = z.output<typeof QuestionSchema>;
 export type Round = z.output<typeof RoundSchema>;
 export type QuizInput = z.output<typeof QuizInputSchema>;
+
+/** A media file as players receive it: a ready-to-use same-origin URL. */
+export interface PublicMedia {
+  readonly url: string;
+}
 
 /** What players see while a question is open — never includes the answer. */
 export type PublicQuestion =
@@ -91,6 +115,7 @@ export type PublicQuestion =
       readonly roundTitle: string;
       readonly prompt: string;
       readonly choices: readonly string[];
+      readonly image?: PublicMedia;
       readonly timeLimitSeconds: number;
     }
   | {
@@ -99,5 +124,16 @@ export type PublicQuestion =
       readonly roundIndex: number;
       readonly roundTitle: string;
       readonly prompt: string;
+      readonly image?: PublicMedia;
+      readonly timeLimitSeconds: number;
+    }
+  | {
+      readonly kind: 'song';
+      readonly index: number;
+      readonly roundIndex: number;
+      readonly roundTitle: string;
+      readonly prompt: string;
+      /** Played by the host screen only; phones show the two answer boxes. */
+      readonly audio: PublicMedia;
       readonly timeLimitSeconds: number;
     };

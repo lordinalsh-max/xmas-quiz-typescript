@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { PublicGameState, PublicQuestion } from '@xmas-quiz/shared';
+import type { LibraryEntry, PublicGameState, PublicQuestion } from '@xmas-quiz/shared';
 import { ApiRequestError } from '../src/api/client.ts';
 import { exampleQuiz } from '../src/host/exampleQuiz.ts';
 import { renderApp, type Harness } from './harness.tsx';
@@ -112,6 +112,45 @@ describe('Host: running a game', () => {
     expect(h.connection().sent).toEqual([{ type: 'host.command', command: 'startGame' }]);
   });
 
+  it('plays a song clip on the host screen: on open, stopped on close, again on reveal', () => {
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const pause = jest
+      .spyOn(HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(() => undefined);
+    const song: PublicQuestion = {
+      kind: 'song',
+      index: 0,
+      roundIndex: 0,
+      roundTitle: 'Music',
+      prompt: 'Name that tune!',
+      audio: { url: '/media/clip.mp3' },
+      timeLimitSeconds: 20,
+    };
+    const h = renderApp('/host/game/g1', hosting);
+    const conn = h.connection();
+    conn.receive({ type: 'game.state', state: lobby, serverNow: 1_000_000 });
+    conn.receive({
+      type: 'question.opened',
+      question: song,
+      deadline: 1_020_000,
+      serverNow: 1_000_000,
+    });
+
+    expect(screen.getByLabelText('Song clip')).toHaveAttribute('src', '/media/clip.mp3');
+    expect(play).toHaveBeenCalledTimes(1);
+    conn.receive({ type: 'question.closed', questionIndex: 0 });
+    expect(pause).toHaveBeenCalled();
+    conn.receive({
+      type: 'answer.revealed',
+      questionIndex: 0,
+      correctAnswer: 'Last Christmas by Wham!',
+    });
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Answer: Last Christmas by Wham!')).toBeInTheDocument();
+    play.mockRestore();
+    pause.mockRestore();
+  });
+
   it('follows the game: question, progress, reveal, scores', () => {
     const h = renderApp('/host/game/g1', hosting);
     const conn = h.connection();
@@ -160,6 +199,172 @@ describe('Host: running a game', () => {
 });
 
 describe('Host: quiz editor', () => {
+  const libraryEntries = [
+    { folder: 'Films', name: 'Home Alone', kind: 'image', key: 'media/ha.gif', uploadedAt: 1 },
+    { folder: 'Films', name: 'Elf', kind: 'image', key: 'media/elf.gif', uploadedAt: 1 },
+    { folder: 'Films', name: 'The Grinch', kind: 'image', key: 'media/gr.gif', uploadedAt: 1 },
+    { folder: 'Films', name: 'Love Actually', kind: 'image', key: 'media/la.gif', uploadedAt: 1 },
+    { folder: 'Films', name: 'Die Hard', kind: 'image', key: 'media/dh.gif', uploadedAt: 1 },
+    {
+      folder: 'Songs',
+      name: 'Last Christmas - Wham!',
+      kind: 'audio',
+      key: 'media/lc.mp3',
+      uploadedAt: 1,
+    },
+    { folder: 'Songs', name: 'Silent Night', kind: 'audio', key: 'media/sn.mp3', uploadedAt: 1 },
+  ] as const satisfies readonly LibraryEntry[];
+
+  const savedQuestions = (h: Harness) => {
+    const quiz = h.api.createQuiz.mock.calls[0]?.[1];
+    return quiz?.rounds[0]?.questions ?? [];
+  };
+
+  function editorWithLibrary() {
+    return renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.listLibrary.mockResolvedValue([...libraryEntries]);
+      api.createQuiz.mockResolvedValue({
+        quizId: 'q1',
+        title: 'T',
+        questionCount: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      api.listQuizzes.mockResolvedValue([]);
+    });
+  }
+
+  it('suggests the library GIF matching the answer and uses its key', async () => {
+    const user = userEvent.setup();
+    const h = editorWithLibrary();
+    await user.type(screen.getByLabelText('Quiz title'), 'Films');
+    await user.type(screen.getByLabelText('Question'), 'Which film is this?');
+    await user.selectOptions(screen.getByLabelText('Type'), 'Type the answer');
+    await user.type(screen.getByLabelText('Accepted answers (one per line)'), 'home alone');
+    await user.click(screen.getByRole('button', { name: 'Choose from library' }));
+
+    const panel = screen.getByRole('region', { name: 'Round 1 question 1 picture library' });
+    const suggestion = within(panel).getByRole('button', { name: /⭐ Films \/ Home Alone/ });
+    // Only pictures are offered for a picture, and the search narrows the rest.
+    expect(within(panel).queryByText(/Silent Night/)).not.toBeInTheDocument();
+    await user.type(within(panel).getByRole('searchbox'), 'grinch');
+    expect(within(panel).getAllByRole('button')).toHaveLength(2); // suggestion + The Grinch
+    await user.click(suggestion);
+
+    expect(screen.getByText('From the library: Home Alone')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+    expect(savedQuestions(h)).toEqual([
+      expect.objectContaining({ kind: 'freeText', image: { key: 'media/ha.gif' } }),
+    ]);
+  });
+
+  it('builds a round of picture questions from a library folder', async () => {
+    const user = userEvent.setup();
+    const h = editorWithLibrary();
+    await user.type(screen.getByLabelText('Quiz title'), 'Films');
+    await user.click(await screen.findByRole('button', { name: 'Add questions from a folder' }));
+    await user.selectOptions(screen.getByLabelText('Picture questions are'), 'multipleChoice');
+    await user.click(screen.getByRole('button', { name: 'Add 5 questions' }));
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    const questions = savedQuestions(h);
+    // The untouched blank question was replaced, not kept.
+    expect(questions).toHaveLength(5);
+    for (const q of questions) {
+      if (q.kind !== 'multipleChoice' || !q.image) throw new Error('expected a picture question');
+      expect(q.prompt).toBe('Which film is this?');
+      expect(q.choices).toHaveLength(4);
+      const answer = libraryEntries.find((e) => e.key === q.image?.key)?.name;
+      expect(q.choices[q.correctIndex]).toBe(answer);
+    }
+  });
+
+  it('builds song questions with title and artist from the file names', async () => {
+    const user = userEvent.setup();
+    const h = editorWithLibrary();
+    await user.type(screen.getByLabelText('Quiz title'), 'Tunes');
+    await user.click(await screen.findByRole('button', { name: 'Add questions from a folder' }));
+    await user.selectOptions(screen.getByLabelText('Library folder'), 'Songs');
+    expect(screen.queryByLabelText('Picture questions are')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add 2 questions' }));
+
+    // "Silent Night" has no " - Artist", so saving asks for the artist.
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Round 1, question 2, acceptedArtists');
+    const [, silentNightArtists] = screen.getAllByLabelText('Accepted artists (one per line)');
+    if (!silentNightArtists) throw new Error('expected two song questions');
+    await user.type(silentNightArtists, 'Bing Crosby');
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    expect(savedQuestions(h)).toEqual([
+      expect.objectContaining({
+        kind: 'song',
+        audio: { key: 'media/lc.mp3' },
+        acceptedTitles: ['Last Christmas'],
+        acceptedArtists: ['Wham!'],
+      }),
+      expect.objectContaining({
+        kind: 'song',
+        acceptedTitles: ['Silent Night'],
+        acceptedArtists: ['Bing Crosby'],
+      }),
+    ]);
+  });
+
+  it('uploads a GIF for a question and saves its key', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.uploadMedia.mockResolvedValue('media/elf.gif');
+      api.createQuiz.mockResolvedValue({
+        quizId: 'q1',
+        title: 'T',
+        questionCount: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      api.listQuizzes.mockResolvedValue([]);
+    });
+    await user.type(screen.getByLabelText('Quiz title'), 'Films');
+    await user.type(screen.getByLabelText('Question'), 'Which film is this?');
+    const gif = new File(['GIF89a'], 'elf.gif', { type: 'image/gif' });
+    await user.upload(screen.getByLabelText('Round 1 question 1 picture'), gif);
+
+    expect(h.api.uploadMedia).toHaveBeenCalledWith('mince-pies', gif);
+    expect(await screen.findByRole('img', { name: 'Round 1 question 1 picture' })).toHaveAttribute(
+      'src',
+      '/media/elf.gif',
+    );
+    await user.type(screen.getByLabelText('Choice 1'), 'Elf');
+    await user.type(screen.getByLabelText('Choice 2'), 'Home Alone');
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    expect(h.api.createQuiz).toHaveBeenCalledWith(
+      'mince-pies',
+      expect.objectContaining({
+        rounds: [
+          expect.objectContaining({
+            questions: [expect.objectContaining({ image: { key: 'media/elf.gif' } })],
+          }),
+        ],
+      }),
+    );
+  });
+
+  it('shows why an upload failed', async () => {
+    const user = userEvent.setup();
+    renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.uploadMedia.mockRejectedValue(new ApiRequestError(400, 'VALIDATION', 'Too big'));
+    });
+    await user.upload(
+      screen.getByLabelText('Round 1 question 1 picture'),
+      new File(['x'], 'x.gif', { type: 'image/gif' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too big');
+  });
+
   it('lists every problem instead of saving an incomplete quiz', async () => {
     const user = userEvent.setup();
     const h = renderApp('/host/quizzes/new', ({ session }) => session.setHostKey('mince-pies'));
@@ -190,6 +395,67 @@ describe('Host: quiz editor', () => {
 
     expect(h.api.createQuiz).toHaveBeenCalledWith('mince-pies', exampleQuiz);
     expect(await screen.findByRole('heading', { name: 'Your quizzes' })).toBeInTheDocument();
+  });
+
+  it('builds a song question from an uploaded clip and accepted titles and artists', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/quizzes/new', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.uploadMedia.mockResolvedValue('media/clip.mp3');
+      api.createQuiz.mockResolvedValue({
+        quizId: 'q1',
+        title: 'T',
+        questionCount: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      api.listQuizzes.mockResolvedValue([]);
+    });
+    await user.type(screen.getByLabelText('Quiz title'), 'Tunes');
+    await user.selectOptions(screen.getByLabelText('Type'), 'Name that tune');
+    expect(screen.getByLabelText('Question')).toHaveValue('Name that tune!');
+    expect(screen.queryByLabelText('Round 1 question 1 picture')).not.toBeInTheDocument();
+    const clip = new File(['ID3'], 'clip.mp3', { type: 'audio/mpeg' });
+    await user.upload(screen.getByLabelText('Round 1 question 1 clip'), clip);
+    expect(await screen.findByLabelText('Round 1 question 1 clip')).toHaveAttribute(
+      'src',
+      '/media/clip.mp3',
+    );
+    await user.type(screen.getByLabelText('Accepted titles (one per line)'), 'Last Christmas');
+    await user.type(
+      screen.getByLabelText('Accepted artists (one per line)'),
+      'Wham!{enter}George Michael',
+    );
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    expect(h.api.createQuiz).toHaveBeenCalledWith('mince-pies', {
+      title: 'Tunes',
+      rounds: [
+        {
+          title: 'Round 1',
+          questions: [
+            {
+              kind: 'song',
+              prompt: 'Name that tune!',
+              audio: { key: 'media/clip.mp3' },
+              acceptedTitles: ['Last Christmas'],
+              acceptedArtists: ['Wham!', 'George Michael'],
+              timeLimitSeconds: 20,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('asks for a clip before saving a song question', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host/quizzes/new', ({ session }) => session.setHostKey('mince-pies'));
+    await user.type(screen.getByLabelText('Quiz title'), 'Tunes');
+    await user.selectOptions(screen.getByLabelText('Type'), 'Name that tune');
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Round 1, question 1, audio');
+    expect(h.api.createQuiz).not.toHaveBeenCalled();
   });
 
   it('builds a free-text question from one accepted answer per line', async () => {

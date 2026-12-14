@@ -44,4 +44,28 @@ describe('toPublicQuestion', () => {
     expect(json).not.toContain('Dickens');
     expect(json).not.toContain('acceptedAnswers');
   });
+
+  it('turns an image key into a same-origin URL', () => {
+    const entry = questionAt(
+      {
+        rounds: [
+          {
+            title: 'Films',
+            questions: [
+              {
+                kind: 'freeText',
+                prompt: 'Which film is this?',
+                acceptedAnswers: ['Elf'],
+                image: { key: 'media/abc.gif' },
+                timeLimitSeconds: 20,
+              },
+            ],
+          },
+        ],
+      },
+      0,
+    );
+    if (!entry) throw new Error('fixture');
+    expect(toPublicQuestion(entry)).toMatchObject({ image: { url: '/media/abc.gif' } });
+  });
 });

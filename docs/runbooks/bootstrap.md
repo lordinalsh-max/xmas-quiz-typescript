@@ -6,6 +6,9 @@ their permissions boundary, and API Gateway's account-wide CloudWatch logging ro
 
 Applied 2026-12-05 (17 resources). Phase 6 adds the prod deploy role, alarm permissions for
 both deploy roles and the account budget.
+Phase 8 (applied 2026-12-14, 3 in-place updates) lets app roles upload to `media/*` in the
+media buckets (boundary statement `WriteOwnMedia`) and lets each deploy role manage its own
+environment's media bucket. Apply bootstrap before CI deploys a live stack that needs it.
 
 ## First apply (chicken and egg)
 

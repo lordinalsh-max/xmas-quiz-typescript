@@ -46,6 +46,15 @@ function openQuestion(h: Harness, question: PublicQuestion = mc) {
 }
 
 describe('Play page', () => {
+  it('shows the GIF of a picture question', () => {
+    const h = renderApp('/play', joinedAsNan);
+    openQuestion(h, { ...mc, prompt: 'Which film is this?', image: { url: '/media/elf.gif' } });
+    expect(screen.getByRole('img', { name: 'Question picture' })).toHaveAttribute(
+      'src',
+      '/media/elf.gif',
+    );
+  });
+
   it('sends you to the join page if you have not joined', () => {
     renderApp('/play');
     expect(screen.getByRole('heading', { name: 'Join the quiz' })).toBeInTheDocument();
@@ -167,6 +176,40 @@ describe('Play page', () => {
       you: { correct: false, points: 0 },
     });
     expect(screen.getByText(/not this time/i)).toBeInTheDocument();
+  });
+
+  it('takes a song answer in two parts and shows which halves were right', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/play', joinedAsNan);
+    openQuestion(h, {
+      kind: 'song',
+      index: 0,
+      roundIndex: 0,
+      roundTitle: 'Music',
+      prompt: 'Name that tune!',
+      audio: { url: '/media/clip.mp3' },
+      timeLimitSeconds: 20,
+    });
+    // Phones stay silent: the host screen plays the clip.
+    expect(document.querySelector('audio')).toBeNull();
+    const send = screen.getByRole('button', { name: 'Send answer' });
+    expect(send).toBeDisabled();
+    await user.type(screen.getByLabelText('Song title'), ' Last Christmas ');
+    await user.click(send);
+    expect(h.connection().sent).toContainEqual({
+      type: 'player.submitAnswer',
+      questionIndex: 0,
+      answer: { kind: 'song', title: 'Last Christmas', artist: '' },
+    });
+
+    h.connection().receive({
+      type: 'answer.revealed',
+      questionIndex: 0,
+      correctAnswer: 'Last Christmas by Wham!',
+      you: { correct: false, points: 688, parts: { title: true, artist: false } },
+    });
+    expect(screen.getByText('Title ✅ · Artist ❌')).toBeInTheDocument();
+    expect(screen.getByText(/half right! \+688/i)).toBeInTheDocument();
   });
 
   it('closes the connection when leaving the page', () => {

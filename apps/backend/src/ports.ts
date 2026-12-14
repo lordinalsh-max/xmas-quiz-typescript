@@ -37,3 +37,18 @@ export interface Log {
   warn(message: string, extra?: Record<string, unknown>): void;
   error(message: string, extra?: Record<string, unknown>): void;
 }
+
+export interface PresignedUpload {
+  readonly url: string;
+  readonly fields: Readonly<Record<string, string>>;
+}
+
+/** Where hosts' GIFs and song clips are uploaded (S3 in AWS, a local folder in dev). */
+export interface MediaStore {
+  /** Returns a short-lived form the browser can POST the file to directly. */
+  presignUpload(plan: {
+    readonly key: string;
+    readonly contentType: string;
+    readonly maxBytes: number;
+  }): Promise<PresignedUpload>;
+}

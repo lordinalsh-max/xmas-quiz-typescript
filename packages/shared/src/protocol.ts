@@ -13,8 +13,28 @@ import { LIMITS, type PublicQuestion } from './quiz.ts';
 export const AnswerPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('choice'), choiceIndex: z.number().int().nonnegative() }),
   z.object({ kind: z.literal('text'), text: z.string().max(LIMITS.answerMax) }),
+  z.object({
+    kind: z.literal('song'),
+    title: z.string().max(LIMITS.answerMax),
+    artist: z.string().max(LIMITS.answerMax),
+  }),
 ]);
 export type AnswerPayload = z.infer<typeof AnswerPayloadSchema>;
+
+/** Which halves of a song answer were right. */
+export interface SongParts {
+  readonly title: boolean;
+  readonly artist: boolean;
+}
+
+/** A player's own result for one question, sent only to that player. */
+export interface YourResult {
+  /** True only when fully right (for a song: title AND artist). */
+  readonly correct: boolean;
+  readonly points: number;
+  /** Song questions only. */
+  readonly parts?: SongParts;
+}
 
 // ---------- Host commands ----------
 
@@ -136,7 +156,7 @@ export type ServerMessage =
       readonly reveal?: {
         readonly questionIndex: number;
         readonly correctAnswer: string;
-        readonly you?: { readonly correct: boolean; readonly points: number };
+        readonly you?: YourResult;
       };
       /** ...and whether this player has already answered the current question. */
       readonly yourAnswer?: { readonly questionIndex: number };
@@ -160,7 +180,7 @@ export type ServerMessage =
       readonly type: 'answer.revealed';
       readonly questionIndex: number;
       readonly correctAnswer: string;
-      readonly you?: { readonly correct: boolean; readonly points: number };
+      readonly you?: YourResult;
     }
   | { readonly type: 'scoreboard.updated'; readonly standings: readonly Standing[] }
   | { readonly type: 'game.finished'; readonly podium: readonly Standing[] }

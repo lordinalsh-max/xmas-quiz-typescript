@@ -6,6 +6,7 @@ import type {
   PublicQuestion,
   ServerMessage,
   Standing,
+  YourResult,
 } from '@xmas-quiz/shared';
 import type { ConnectionStatus } from '../live/connection.ts';
 
@@ -35,7 +36,7 @@ export interface GameView {
   readonly reveal: {
     readonly questionIndex: number;
     readonly correctAnswer: string;
-    readonly you?: { readonly correct: boolean; readonly points: number };
+    readonly you?: YourResult;
   } | null;
   readonly players: readonly PublicPlayer[];
   readonly standings: readonly Standing[];

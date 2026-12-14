@@ -1,96 +1,24 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
-import { LIMITS, QuizInputSchema, type QuizInput } from '@xmas-quiz/shared';
+import { LIMITS, QuizInputSchema } from '@xmas-quiz/shared';
 import { ApiRequestError } from '../../api/client.ts';
 import { ErrorBanner, Page } from '../../components/common.tsx';
+import {
+  answersOf,
+  blankDraft,
+  blankQuestion,
+  fromDraft,
+  isBlankQuestion,
+  isDraftKind,
+  toDraft,
+  type Draft,
+  type DraftQuestion,
+  type DraftRound,
+} from '../../host/draft.ts';
 import { exampleQuiz } from '../../host/exampleQuiz.ts';
+import { useLibrary } from '../../host/useLibrary.ts';
 import { useServices } from '../../services.tsx';
-
-/**
- * Editor state is deliberately looser than QuizInput (e.g. accepted answers as one string per
- * line) and only converted and validated — with the shared zod schema — on save.
- */
-interface DraftQuestion {
-  kind: 'multipleChoice' | 'freeText';
-  prompt: string;
-  choices: string[];
-  correctIndex: number;
-  acceptedAnswers: string; // one per line
-  timeLimitSeconds: number;
-}
-interface DraftRound {
-  title: string;
-  questions: DraftQuestion[];
-}
-interface Draft {
-  title: string;
-  rounds: DraftRound[];
-}
-
-const blankQuestion = (): DraftQuestion => ({
-  kind: 'multipleChoice',
-  prompt: '',
-  choices: ['', '', '', ''],
-  correctIndex: 0,
-  acceptedAnswers: '',
-  timeLimitSeconds: LIMITS.defaultTimeLimitSeconds,
-});
-const blankDraft = (): Draft => ({
-  title: '',
-  rounds: [{ title: 'Round 1', questions: [blankQuestion()] }],
-});
-
-export function toDraft(quiz: QuizInput): Draft {
-  return {
-    title: quiz.title,
-    rounds: quiz.rounds.map((r) => ({
-      title: r.title,
-      questions: r.questions.map((q) =>
-        q.kind === 'multipleChoice'
-          ? {
-              ...blankQuestion(),
-              kind: q.kind,
-              prompt: q.prompt,
-              choices: [...q.choices],
-              correctIndex: q.correctIndex,
-              timeLimitSeconds: q.timeLimitSeconds,
-            }
-          : {
-              ...blankQuestion(),
-              kind: q.kind,
-              prompt: q.prompt,
-              acceptedAnswers: q.acceptedAnswers.join('\n'),
-              timeLimitSeconds: q.timeLimitSeconds,
-            },
-      ),
-    })),
-  };
-}
-
-export function fromDraft(draft: Draft): unknown {
-  return {
-    title: draft.title,
-    rounds: draft.rounds.map((r) => ({
-      title: r.title,
-      questions: r.questions.map((q) =>
-        q.kind === 'multipleChoice'
-          ? {
-              kind: q.kind,
-              prompt: q.prompt,
-              choices: q.choices.filter((c) => c.trim() !== ''),
-              correctIndex: q.correctIndex,
-              timeLimitSeconds: q.timeLimitSeconds,
-            }
-          : {
-              kind: q.kind,
-              prompt: q.prompt,
-              acceptedAnswers: q.acceptedAnswers.split('\n').filter((a) => a.trim() !== ''),
-              timeLimitSeconds: q.timeLimitSeconds,
-            },
-      ),
-    })),
-  };
-}
+import { FolderImport, MediaPicker } from './editorMedia.tsx';
 
 /** "rounds.0.questions.2.prompt" → "Round 1, question 3: prompt" */
 function describePath(path: readonly PropertyKey[]): string {
@@ -114,6 +42,7 @@ export function QuizEditorPage() {
   const navigate = useNavigate();
   const hostKey = session.getHostKey();
   const [draft, setDraft] = useState<Draft>(blankDraft);
+  const library = useLibrary();
   const [problems, setProblems] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -205,23 +134,70 @@ export function QuizEditorPage() {
                   onChange={(e) => updateQuestion(ri, qi, { prompt: e.target.value })}
                 />
               </label>
+              {q.kind === 'song' ? null : (
+                <MediaPicker
+                  kind="image"
+                  title="GIF or picture (optional)"
+                  label={`Round ${ri + 1} question ${qi + 1}`}
+                  mediaKey={q.imageKey}
+                  onChange={(imageKey) => updateQuestion(ri, qi, { imageKey })}
+                  library={library.entries}
+                  answers={answersOf(q)}
+                />
+              )}
               <label className="field">
                 <span className="field__label">Type</span>
                 <select
                   className="field__input"
                   value={q.kind}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const kind = isDraftKind(e.target.value) ? e.target.value : 'multipleChoice';
                     updateQuestion(ri, qi, {
-                      kind: e.target.value === 'freeText' ? 'freeText' : 'multipleChoice',
-                    })
-                  }
+                      kind,
+                      // A song needs no wording of its own; offer the usual one.
+                      ...(kind === 'song' && q.prompt.trim() === ''
+                        ? { prompt: 'Name that tune!' }
+                        : {}),
+                    });
+                  }}
                 >
                   <option value="multipleChoice">Multiple choice</option>
                   <option value="freeText">Type the answer</option>
+                  <option value="song">Name that tune</option>
                 </select>
               </label>
 
-              {q.kind === 'multipleChoice' ? (
+              {q.kind === 'song' ? (
+                <>
+                  <MediaPicker
+                    kind="audio"
+                    title="Song clip (plays on the host screen)"
+                    label={`Round ${ri + 1} question ${qi + 1}`}
+                    mediaKey={q.audioKey}
+                    onChange={(audioKey) => updateQuestion(ri, qi, { audioKey })}
+                    library={library.entries}
+                    answers={answersOf(q)}
+                  />
+                  <label className="field">
+                    <span className="field__label">Accepted titles (one per line)</span>
+                    <textarea
+                      className="field__input"
+                      rows={2}
+                      value={q.acceptedTitles}
+                      onChange={(e) => updateQuestion(ri, qi, { acceptedTitles: e.target.value })}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field__label">Accepted artists (one per line)</span>
+                    <textarea
+                      className="field__input"
+                      rows={2}
+                      value={q.acceptedArtists}
+                      onChange={(e) => updateQuestion(ri, qi, { acceptedArtists: e.target.value })}
+                    />
+                  </label>
+                </>
+              ) : q.kind === 'multipleChoice' ? (
                 <div role="group" aria-label={`Round ${ri + 1} question ${qi + 1} choices`}>
                   {q.choices.map((choice, ci) => (
                     <div key={ci} className="choice-editor">
@@ -292,6 +268,16 @@ export function QuizEditorPage() {
             >
               Add question
             </button>
+            <FolderImport
+              label={`Round ${ri + 1}`}
+              library={library.entries}
+              onAdd={(added: DraftQuestion[]) =>
+                updateRound(ri, {
+                  // An untouched blank question is replaced rather than left at the top.
+                  questions: [...round.questions.filter((q) => !isBlankQuestion(q)), ...added],
+                })
+              }
+            />
             <button
               type="button"
               className="link-button"

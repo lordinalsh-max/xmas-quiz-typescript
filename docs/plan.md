@@ -39,9 +39,16 @@ flowchart LR
   LQ & LG & LJ & LC & LD & LM --> DDB
   LM -- PostToConnection --> WS
   LQ & LG -.-> SSM
+  MB[(S3 media bucket<br/>GIFs, song clips)]
+  CF -- /media/* --> MB
+  H -- presigned POST --> MB
+  LQ -. signs uploads .-> MB
 ```
 
-- REST: create/edit quiz, create game, join game, health. WebSocket: everything in-game.
+- REST: create/edit quiz, create game, join game, health, media upload URL. WebSocket: everything in-game.
+- Media (Phase 8, ADR 0013): the host uploads GIFs/clips straight to a private S3 bucket with a
+  presigned POST; CloudFront serves them same-origin at `/media/*`. A question stores only the
+  key (`image: { key }`), so it can be multiple choice or free text with a picture.
 - Timing is host-driven; server stores `deadline`; no server-side timers. Answers later than
   `deadline + 1.5s` are rejected. Speed bonus uses server receive time.
 - Host passphrase hash in SSM (never committed); `createGame` returns a `hostToken`.
@@ -64,6 +71,10 @@ via `ROUND_INTRO`; `next` is also allowed from `ANSWER_REVEALED` (skip the score
 
 Correct = 1000 + speed bonus `round(500 × (1 − elapsed/limit))` clamped 0..500. Answers in the
 1.5 s grace period after the deadline score the base 1000 only.
+
+Song questions (Phase 9, ADR 0014) mark title and artist separately: each right half is worth
+half of (1000 + speed bonus), rounded. Marking returns a fraction (0, 0.5, 1); multiple choice
+and free text are always 0 or 1, so their scores are unchanged.
 
 Free text is normalised (Unicode accents removed, case, punctuation, `&` → "and", leading
 "the/a/an") and matched against the accepted answers. One edit is forgiven for accepted answers
@@ -90,6 +101,8 @@ Stretch: host override.
 | AP13 | All answers for a question                      |
 | AP14 | Scoreboard                                      |
 | AP15 | Expire games (TTL)                              |
+| AP16 | List the media library                          |
+| AP17 | Add, replace or remove a library entry          |
 
 As built in Phase 3 (`apps/backend/src/data/keys.ts`; rationale in ADR 0001):
 
@@ -104,6 +117,7 @@ As built in Phase 3 (`apps/backend/src/data/keys.ts`; rationale in ADR 0001):
 | Answer            | `GAME#<id>`   | `ANSWER#<qIdx:03>#<playerId>` | Conditional put = one answer each (AP12)             |
 | Connection (game) | `GAME#<id>`   | `CONN#<connId>`               | Broadcast list (AP9)                                 |
 | Connection lookup | `CONN#<id>`   | `CONN`                        | connectionId → game, strongly consistent (AP10)      |
+| Library entry     | `LIBRARY`     | `ENTRY#<folder>#<name>`       | Normalised keys; Query lists all (AP16), put (AP17)  |
 
 Changes from the original draft: the quiz is one item instead of one item per question (it is
 always read and written whole); GSI1 is replaced by the dedicated sparse `QuizList` index;
@@ -115,7 +129,7 @@ creation; connections after 3 h (API Gateway's 2 h connection limit plus slack).
 
 ## WebSocket protocol
 
-Client → server: `sync`, `ping`, `player.submitAnswer`, `host.command`.
+Client → server: `sync`, `ping`, `player.submitAnswer` (answer kinds `choice`, `text`, `song`), `host.command`.
 Server → client: `game.state`, `lobby.playerJoined`, `round.started`, `question.opened`, `answer.ack`,
 `answers.progress`, `question.closed`, `answer.revealed`, `scoreboard.updated`,
 `game.finished`, `pong`, `error`.
@@ -152,7 +166,7 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 0001 single-table · 0002 WebSocket vs polling · 0003 Lambda vs containers ·
 0004 two test runners · 0005 OIDC · 0006 host-driven timing · 0007 DynamoDB Local in CI ·
 0008 Terraform environments · 0009 TypeScript 6 · 0010 promotion to prod · 0011 alarms and budget ·
-0012 application heartbeat.
+0012 application heartbeat · 0013 media uploads · 0014 song questions · 0015 media library.
 
 ## Phases
 
@@ -163,3 +177,6 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 5. React frontend + Jest/RTL; basic reconnect + `sync`.
 6. Cypress e2e, prod, alarms, smoke tests.
 7. Wireshark guide + heartbeat.
+8. Media uploads; GIF/picture on any question ("which film is this?").
+9. Song questions: clip plays on the host screen; title and artist marked separately.
+10. Media library: bulk upload named files, choose them in the editor, build rounds from a folder.

@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { CreateGameResponse, HostCommand, JoinGameResponse } from '@xmas-quiz/shared';
+import type {
+  CreateGameResponse,
+  HostCommand,
+  JoinGameResponse,
+  QuizInput,
+} from '@xmas-quiz/shared';
 import { createCreateGameHandler } from '../../src/handlers/createGame.ts';
 import { createJoinGameHandler } from '../../src/handlers/joinGame.ts';
 import { createQuizApiHandler } from '../../src/handlers/quizApi.ts';
@@ -53,10 +58,10 @@ interface Lobby {
 let gameCounter = 0;
 
 /** Host creates a quiz and game, two players join, and all three connect. */
-async function setUpLobby(): Promise<Lobby> {
+async function setUpLobby(quiz: QuizInput = sampleQuiz): Promise<Lobby> {
   gameCounter += 1;
   const quizRes = await createQuizApiHandler(() => h.deps)(
-    httpEvent({ routeKey: 'POST /quizzes', body: sampleQuiz, headers: hostHeaders }),
+    httpEvent({ routeKey: 'POST /quizzes', body: quiz, headers: hostHeaders }),
   );
   const { quizId } = parseBody(quizRes) as { quizId: string };
   const game = parseBody(
@@ -462,5 +467,102 @@ describe('resync after a phone sleeps (game.state carries what was missed)', () 
     await message(wsEvent(ids().host, { type: 'sync' }));
     const hostState = h.broadcaster.only(ids().host, 'game.state');
     expect(hostState.reveal).toEqual({ questionIndex: 0, correctAnswer: 'Rudolph' });
+  });
+});
+
+describe('song questions', () => {
+  const songQuiz: QuizInput = {
+    title: 'Name that tune',
+    rounds: [
+      {
+        title: 'Music',
+        questions: [
+          {
+            kind: 'song',
+            prompt: 'Name that tune!',
+            audio: { key: 'media/last-christmas.mp3' },
+            acceptedTitles: ['Last Christmas'],
+            acceptedArtists: ['Wham!', 'George Michael'],
+            timeLimitSeconds: 20,
+          },
+        ],
+      },
+    ],
+  };
+
+  it('sends the clip URL, never the answers, when the question opens', async () => {
+    await setUpLobby(songQuiz);
+    await command(ids().host, 'startGame', 0);
+    await command(ids().host, 'openQuestion', 0);
+    const opened = h.broadcaster.only(ids().nan, 'question.opened');
+    expect(opened.question).toMatchObject({
+      kind: 'song',
+      audio: { url: '/media/last-christmas.mp3' },
+    });
+    expect(JSON.stringify(opened)).not.toContain('Wham');
+  });
+
+  it('rejects a song answer with both parts empty', async () => {
+    await setUpLobby(songQuiz);
+    const t0 = h.clock.time;
+    await command(ids().host, 'startGame', t0);
+    await command(ids().host, 'openQuestion', t0);
+    h.broadcaster.sent.clear();
+    await answer(ids().nan, 0, { kind: 'song', title: ' ', artist: '' }, t0 + 1_000);
+    expect(h.broadcaster.only(ids().nan, 'error')).toMatchObject({ code: 'INVALID_ANSWER' });
+  });
+
+  it('marks title and artist separately, with half points for half an answer', async () => {
+    const { game, nan } = await setUpLobby(songQuiz);
+    const t0 = h.clock.time;
+    await command(ids().host, 'startGame', t0);
+    await command(ids().host, 'openQuestion', t0);
+    // Nan knows the title only; Dad gets both (with a typo in the title).
+    await answer(ids().nan, 0, { kind: 'song', title: 'last christmas', artist: '' }, t0 + 5_000);
+    await answer(
+      ids().dad,
+      0,
+      { kind: 'song', title: 'Last Chrismas', artist: 'george michael' },
+      t0 + 10_000,
+    );
+    h.broadcaster.sent.clear();
+    await command(ids().host, 'revealAnswer', t0 + 12_000);
+
+    // 1000 + 500 × 15/20 = 1375, halved = 687.5 → 688.
+    expect(h.broadcaster.only(ids().nan, 'answer.revealed')).toEqual({
+      type: 'answer.revealed',
+      questionIndex: 0,
+      correctAnswer: 'Last Christmas by Wham!',
+      you: { correct: false, points: 688, parts: { title: true, artist: false } },
+    });
+    expect(h.broadcaster.only(ids().dad, 'answer.revealed').you).toEqual({
+      correct: true,
+      points: 1250,
+      parts: { title: true, artist: true },
+    });
+
+    // A phone that reconnects after the reveal sees the same halves.
+    await disconnect(wsEvent(ids().nan));
+    await connect(
+      wsConnectEvent('nan-back', {
+        role: 'player',
+        gameId: game.gameId,
+        playerId: nan.playerId,
+        token: nan.playerToken,
+      }),
+    );
+    await message(wsEvent('nan-back', { type: 'sync' }));
+    expect(h.broadcaster.only('nan-back', 'game.state').reveal?.you).toEqual({
+      correct: false,
+      points: 688,
+      parts: { title: true, artist: false },
+    });
+
+    await command(ids().host, 'showScoreboard', t0 + 13_000);
+    const standings = h.broadcaster.only(ids().host, 'scoreboard.updated').standings;
+    expect(standings.map((s) => [s.name, s.score])).toEqual([
+      ['Dad', 1250],
+      ['Nan', 688],
+    ]);
   });
 });

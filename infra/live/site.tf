@@ -74,7 +74,9 @@ resource "aws_cloudfront_response_headers_policy" "security" {
         "script-src 'self'",
         "style-src 'self'",
         "img-src 'self' data:",
-        "connect-src 'self' https://*.execute-api.${var.region}.amazonaws.com wss://*.execute-api.${var.region}.amazonaws.com",
+        "media-src 'self'", # song clips, served from /media/* below
+        # The editor POSTs uploads straight to the media bucket (media.tf).
+        "connect-src 'self' https://*.execute-api.${var.region}.amazonaws.com wss://*.execute-api.${var.region}.amazonaws.com https://${aws_s3_bucket.media.bucket_regional_domain_name}",
         "frame-ancestors 'none'",
         "base-uri 'self'",
         "form-action 'self'",
@@ -95,6 +97,25 @@ resource "aws_cloudfront_distribution" "site" {
     origin_id                = "site"
     domain_name              = aws_s3_bucket.site.bucket_regional_domain_name
     origin_access_control_id = aws_cloudfront_origin_access_control.site.id
+  }
+
+  # Uploaded quiz media (media.tf). The same OAC signs requests to both buckets.
+  origin {
+    origin_id                = "media"
+    domain_name              = aws_s3_bucket.media.bucket_regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.site.id
+  }
+
+  # Media keys are random UUIDs and never reused, so cache them hard like hashed assets.
+  ordered_cache_behavior {
+    path_pattern               = "/media/*"
+    target_origin_id           = "media"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = false # GIFs and audio are already compressed
+    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
   }
 
   # Hashed assets (/assets/index-abc123.js) never change: cache them hard.

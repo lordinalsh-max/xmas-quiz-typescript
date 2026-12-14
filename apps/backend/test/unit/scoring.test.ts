@@ -5,7 +5,7 @@ describe('pointsFor', () => {
   const timeLimitMs = 20_000;
 
   it('gives nothing for a wrong answer, however fast', () => {
-    expect(pointsFor({ correct: false, elapsedMs: 0, timeLimitMs })).toBe(0);
+    expect(pointsFor({ fraction: 0, elapsedMs: 0, timeLimitMs })).toBe(0);
   });
 
   it.each([
@@ -17,12 +17,12 @@ describe('pointsFor', () => {
     [21_000, 1000], // inside the grace period: no bonus, still correct
     [-500, 1500], // receive time before open (clock skew between Lambdas): clamp, don't exceed max
   ])('elapsed %ims → %i points', (elapsedMs, expected) => {
-    expect(pointsFor({ correct: true, elapsedMs, timeLimitMs })).toBe(expected);
+    expect(pointsFor({ fraction: 1, elapsedMs, timeLimitMs })).toBe(expected);
   });
 
   it('never exceeds the maximum', () => {
     for (let elapsedMs = -1000; elapsedMs <= 25_000; elapsedMs += 250) {
-      const points = pointsFor({ correct: true, elapsedMs, timeLimitMs });
+      const points = pointsFor({ fraction: 1, elapsedMs, timeLimitMs });
       expect(points).toBeGreaterThanOrEqual(SCORING.base);
       expect(points).toBeLessThanOrEqual(SCORING.base + SCORING.maxSpeedBonus);
     }
@@ -31,14 +31,14 @@ describe('pointsFor', () => {
   it('is monotonic: answering later never scores more', () => {
     let previous = Infinity;
     for (let elapsedMs = 0; elapsedMs <= timeLimitMs; elapsedMs += 100) {
-      const points = pointsFor({ correct: true, elapsedMs, timeLimitMs });
+      const points = pointsFor({ fraction: 1, elapsedMs, timeLimitMs });
       expect(points).toBeLessThanOrEqual(previous);
       previous = points;
     }
   });
 
   it('gives base points only when the time limit is zero (defensive)', () => {
-    expect(pointsFor({ correct: true, elapsedMs: 0, timeLimitMs: 0 })).toBe(SCORING.base);
+    expect(pointsFor({ fraction: 1, elapsedMs: 0, timeLimitMs: 0 })).toBe(SCORING.base);
   });
 });
 
