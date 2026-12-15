@@ -1,6 +1,6 @@
 # 0011 – Alarms on prod only, plus an account budget
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-15 (alarms off)
 - Date: 2026-12-06
 
 ## Context
@@ -43,3 +43,11 @@ Separately, `infra/bootstrap` creates an account-wide AWS Budget of $5 a month t
 - The alarm names the signal, not the function: the email links to the alarm, and the
   function's log group (structured JSON from Powertools Logger) has the error.
 - A new Lambda is covered automatically, because the sums iterate over `local.functions`.
+
+## Amendment (2026-12-15): alarms off in prod too
+
+The alarms did their job as a proof of concept, and the account is close to the end of its
+free tier, so `alarms_enabled` is now false in `env/prod.tfvars` as well as staging, and the
+variable defaults to false. The SNS topic and its email subscription stay (they cost nothing),
+so turning alarms back on before a big game is one line in the tfvars. The $5 Budget stays:
+it is free and is now the only cost alert.

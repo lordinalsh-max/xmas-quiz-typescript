@@ -7,4 +7,6 @@ extra_cors_origins = []
 table_deletion_protection = true
 point_in_time_recovery    = true
 
-alarms_enabled = true
+# Off since December 2026: the alarms were a proof of concept and their metrics count
+# against the CloudWatch free tier. The SNS topic stays, so turning them back on is this line.
+alarms_enabled = false
