@@ -151,15 +151,16 @@ artifact) and click **Approve**; the same saved plan is then applied to prod and
 AWS access keys anywhere ([ADR 0005](docs/adr/0005-oidc-for-ci.md)).
 
 Prod differs from staging only in `infra/live/env/prod.tfvars`: the table has deletion
-protection and point-in-time recovery, the API accepts only its own site's origin, and
-alarms are on.
+protection and point-in-time recovery, and the API accepts only its own site's origin.
 
 ### Alarms and budget
 
-In prod, CloudWatch alarms email (through an SNS topic) when any Lambda errors or is
+CloudWatch alarms can email (through an SNS topic) when any Lambda errors or is
 throttled, the HTTP API returns a 5xx, the WebSocket API fails to run a route, or DynamoDB
 throttles — one occurrence in five minutes is enough, and an "OK" email follows recovery.
-An account-wide AWS Budget emails at 80% of $5 actual spend or a forecast over $5
+They were a proof of concept and are **off in both environments** to stay inside the
+CloudWatch free tier; set `alarms_enabled = true` in an environment's tfvars to bring them
+back. An account-wide AWS Budget emails at 80% of $5 actual spend or a forecast over $5
 ([ADR 0011](docs/adr/0011-alarms-and-budget.md)). Both email addresses are private, so they
 are supplied as a CircleCI variable and an untracked `*.auto.tfvars` file, never committed.
 
@@ -184,16 +185,16 @@ year with about 15 players. Not measured: check Cost Explorer after Christmas.
 
 | Item                                                             | Per month |
 | ---------------------------------------------------------------- | --------- |
-| CloudWatch alarms, prod only: 19 alarm metrics − 10 free × $0.10 | ~$0.90    |
+| CloudWatch alarms: off (19 metrics − 10 free × $0.10 if enabled) | $0.00     |
 | Lambda, API Gateway, DynamoDB on-demand, CloudWatch Logs (idle)  | $0.00     |
 | S3 site (≈1 MB) and CloudFront (free tier)                       | < $0.01   |
 | DynamoDB point-in-time recovery on prod (table is a few KB)      | < $0.01   |
 | SNS email, SSM standard parameters, Budgets without actions      | $0.00     |
-| **Fixed total**                                                  | **≈ $1**  |
+| **Fixed total**                                                  | **≈ $0**  |
 
 **One game** (15 players, 30 questions): roughly 1,500 Lambda invocations, 5,000 WebSocket
 messages and connection-minutes in the low thousands, and a few thousand DynamoDB reads and
 writes, plus one heartbeat ping per phone per minute (about 1,400 more invocations for a
-90-minute game) — about one cent, much of it inside the free tier. Everything except the alarms
-scales to zero between games: there are no servers, NAT gateways or load balancers. Turning
-on staging alarms (`alarms_enabled = true`) would add about $1.90 a month.
+90-minute game) — about one cent, much of it inside the free tier. Everything scales to zero
+between games: there are no servers, NAT gateways or load balancers. Turning the alarms back
+on (`alarms_enabled = true`) would add about $0.90 a month for one environment, $1.90 for both.

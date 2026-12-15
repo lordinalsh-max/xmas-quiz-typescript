@@ -3,8 +3,8 @@
 # single failure in five minutes is worth an email on quiz day.
 #
 # Cost: CloudWatch bills each metric an alarm lists (about $0.10 a month each, first 10 free
-# per account). One environment's alarms list 19 metrics, so they are switched off for
-# staging by default (var.alarms_enabled) and on for prod. See README "Cost".
+# per account). One environment's alarms list 19 metrics. They are switched off in both
+# environments (var.alarms_enabled) since December 2026: see ADR 0011 and README "Cost".
 
 locals {
   alarm_actions = [aws_sns_topic.alarms.arn]

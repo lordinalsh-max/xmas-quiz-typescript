@@ -71,9 +71,9 @@ variable "point_in_time_recovery" {
 }
 
 variable "alarms_enabled" {
-  description = "Create the CloudWatch alarms (billed per metric: off for staging, on for prod)."
+  description = "Create the CloudWatch alarms (billed per metric; off in both environments since December 2026)."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "alarm_email" {
