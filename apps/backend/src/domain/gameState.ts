@@ -6,14 +6,13 @@ import { deadlineFor } from './timing.ts';
  * The game is a finite state machine. Each phase is one member of a discriminated union and
  * carries only the data that makes sense in that phase.
  *
- *   LOBBY ─startGame→ ROUND_INTRO ─openQuestion→ QUESTION_OPEN ─closeQuestion→ QUESTION_CLOSED
- *                          ↑                         │ revealAnswer                │ revealAnswer
- *                          │                         ↓                             ↓
- *                          │                   ANSWER_REVEALED ←───────────────────┘
- *                          │                         │ showScoreboard
- *                          │                         ↓
- *                          └──── next (new round) ── SCOREBOARD ── next (same round) → QUESTION_OPEN
- *                                                    next (no questions left) → FINISHED
+ *   LOBBY ─startGame→ ROUND_INTRO ─showQuestion→ QUESTION_READY ─openQuestion→ QUESTION_OPEN
+ *   QUESTION_OPEN ─closeQuestion→ QUESTION_CLOSED ─revealAnswer→ ANSWER_REVEALED
+ *   QUESTION_OPEN ─revealAnswer→ ANSWER_REVEALED ─showScoreboard→ SCOREBOARD
+ *   SCOREBOARD ─next→ QUESTION_READY (same round) | ROUND_INTRO (new round) | FINISHED (no more)
+ *
+ *   In QUESTION_READY the quizmaster reads the question aloud. The clock only starts when they
+ *   open answers, so reading time never costs anyone points (ADR 0016).
  *   `next` also works from ANSWER_REVEALED (skip the scoreboard); `endGame` works from anywhere.
  */
 export type GameState =
@@ -23,6 +22,7 @@ export type GameState =
       readonly roundIndex: number;
       readonly nextQuestionIndex: number;
     }
+  | { readonly phase: 'QUESTION_READY'; readonly questionIndex: number }
   | {
       readonly phase: 'QUESTION_OPEN' | 'QUESTION_CLOSED';
       readonly questionIndex: number;
@@ -89,9 +89,14 @@ export function transition(
     case 'startGame':
       return state.phase === 'LOBBY' ? ok(enterQuestion(0, ctx, { intro: true })) : illegal;
 
-    case 'openQuestion':
+    case 'showQuestion':
       return state.phase === 'ROUND_INTRO'
-        ? ok(openQuestion(state.nextQuestionIndex, ctx))
+        ? ok(readyQuestion(state.nextQuestionIndex, ctx))
+        : illegal;
+
+    case 'openQuestion':
+      return state.phase === 'QUESTION_READY'
+        ? ok(openQuestion(state.questionIndex, ctx))
         : illegal;
 
     case 'closeQuestion':
@@ -128,8 +133,8 @@ function roundOf(questionIndex: number, ctx: TransitionContext): number | undefi
 }
 
 /**
- * Moves to question `index`: via a round intro if it starts a new round, straight into the
- * question otherwise, or to FINISHED if there are no questions left.
+ * Moves to question `index`: via a round intro if it starts a new round, straight to reading
+ * it out otherwise, or to FINISHED if there are no questions left.
  */
 function enterQuestion(
   index: number,
@@ -141,7 +146,13 @@ function enterQuestion(
   const startsNewRound = options.intro === true || entry.roundIndex !== options.previousRound;
   return startsNewRound
     ? { phase: 'ROUND_INTRO', roundIndex: entry.roundIndex, nextQuestionIndex: index }
-    : openQuestion(index, ctx);
+    : readyQuestion(index, ctx);
+}
+
+function readyQuestion(index: number, ctx: TransitionContext): GameState {
+  return ctx.layout[index]
+    ? { phase: 'QUESTION_READY', questionIndex: index }
+    : { phase: 'FINISHED' };
 }
 
 function openQuestion(index: number, ctx: TransitionContext): GameState {
@@ -158,6 +169,7 @@ function openQuestion(index: number, ctx: TransitionContext): GameState {
 /** The question the game is currently on, if any. */
 export function currentQuestionIndex(state: GameState): number | null {
   switch (state.phase) {
+    case 'QUESTION_READY':
     case 'QUESTION_OPEN':
     case 'QUESTION_CLOSED':
     case 'ANSWER_REVEALED':
@@ -174,6 +186,7 @@ export function currentQuestionIndex(state: GameState): number | null {
 export function allowedCommands(state: GameState, ctx: TransitionContext): HostCommand[] {
   const all: readonly HostCommand[] = [
     'startGame',
+    'showQuestion',
     'openQuestion',
     'closeQuestion',
     'revealAnswer',

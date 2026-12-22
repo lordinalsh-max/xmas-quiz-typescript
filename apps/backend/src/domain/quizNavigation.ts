@@ -19,8 +19,8 @@ export function questionAt(quiz: Pick<QuizInput, 'rounds'>, index: number): Ques
   return null;
 }
 
-/** Strips the answer: this is the only form of a question ever sent to players. */
-export function toPublicQuestion(entry: QuestionEntry): PublicQuestion {
+/** Everything the quizmaster needs to read the question out. Still leaves out the answer. */
+export function toHostQuestion(entry: QuestionEntry): PublicQuestion {
   const { index, roundIndex, roundTitle, question } = entry;
   const common = {
     index,
@@ -36,6 +36,24 @@ export function toPublicQuestion(entry: QuestionEntry): PublicQuestion {
       return { kind: 'freeText', ...common, ...imageOf(question) };
     case 'song':
       return { kind: 'song', ...common, audio: { url: mediaUrl(question.audio.key) } };
+  }
+}
+
+/**
+ * What a player's phone gets once answers open: enough to answer, but not the question itself.
+ * The prompt and clip are removed here, on the server, so they can't be dug out of the phone's
+ * network traffic either (ADR 0016).
+ */
+export function toPlayerQuestion(entry: QuestionEntry): PublicQuestion {
+  const { index, roundIndex, roundTitle, question } = entry;
+  const common = { index, roundIndex, roundTitle, timeLimitSeconds: question.timeLimitSeconds };
+  switch (question.kind) {
+    case 'multipleChoice':
+      return { kind: 'multipleChoice', ...common, choices: question.choices, ...imageOf(question) };
+    case 'freeText':
+      return { kind: 'freeText', ...common, ...imageOf(question) };
+    case 'song':
+      return { kind: 'song', ...common };
   }
 }
 

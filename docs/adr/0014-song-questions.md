@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14
+- Changed by: [0016](0016-quizmaster-led-questions.md) (new scores; phones no longer get the clip URL; the host screen is private)
 
 ## Context
 

@@ -3,7 +3,7 @@ import type { AnswerPayload, JoinGameResponse, ServerMessage } from '@xmas-quiz/
 import type { Target } from './target.ts';
 
 /**
- * Simulated players. Cypress drives ONE browser (the host's TV screen), so the family's phones
+ * Simulated players. Cypress drives ONE browser (the quizmaster's screen), so the family's phones
  * are played by Node-side WebSocket clients, reached from the spec through `cy.task`. They
  * speak exactly the protocol a phone does: POST /games/join, then connect with the player
  * token, send `sync`, answer, and listen for the reveal.
@@ -143,7 +143,7 @@ export async function joinPlayers(
   return null;
 }
 
-/** Answers in the order given, so earlier players earn a bigger speed bonus. */
+/** Answers in the order given, so earlier players score more. */
 export async function answer(
   questionIndex: number,
   answers: Readonly<Record<string, AnswerPayload>>,

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-05
+- Changed by: [0016](0016-quizmaster-led-questions.md) (scores now run from 100 to 1, with no separate base and bonus)
 
 ## Context
 

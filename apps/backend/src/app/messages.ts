@@ -8,7 +8,7 @@ export const errorMessages: Record<ErrorCode, string> = {
   BAD_MESSAGE: 'That message was not understood.',
   NOT_ALLOWED: 'Only the host can do that.',
   ILLEGAL_TRANSITION: "That can't be done right now.",
-  NOT_ACCEPTING_ANSWERS: 'Answers are closed for this question.',
+  NOT_ACCEPTING_ANSWERS: "Answers aren't open for this question.",
   WRONG_QUESTION: 'That answer was for a different question.',
   TOO_LATE: "Time's up — that answer arrived too late.",
   ALREADY_ANSWERED: "You've already answered this one.",

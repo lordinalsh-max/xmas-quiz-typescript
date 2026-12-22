@@ -9,7 +9,6 @@ const mc: PublicQuestion = {
   index: 0,
   roundIndex: 0,
   roundTitle: 'Christmas Films',
-  prompt: 'Which reindeer has a red nose?',
   choices: ['Dasher', 'Rudolph', 'Blitzen'],
   timeLimitSeconds: 20,
 };
@@ -22,6 +21,7 @@ const state = (overrides: Partial<PublicGameState> = {}): PublicGameState => ({
   roundIndex: null,
   roundTitle: null,
   totalQuestions: 5,
+  questionIndex: null,
   question: null,
   deadline: null,
   players: [
@@ -48,11 +48,25 @@ function openQuestion(h: Harness, question: PublicQuestion = mc) {
 describe('Play page', () => {
   it('shows the GIF of a picture question', () => {
     const h = renderApp('/play', joinedAsNan);
-    openQuestion(h, { ...mc, prompt: 'Which film is this?', image: { url: '/media/elf.gif' } });
+    openQuestion(h, { ...mc, image: { url: '/media/elf.gif' } });
     expect(screen.getByRole('img', { name: 'Question picture' })).toHaveAttribute(
       'src',
       '/media/elf.gif',
     );
+  });
+
+  it('shows only the question number while the quizmaster reads it out', () => {
+    const h = renderApp('/play', joinedAsNan);
+    h.connection().receive({ type: 'game.state', state: state(), serverNow: 1_000_000 });
+    h.connection().receive({
+      type: 'question.ready',
+      questionIndex: 2,
+      roundIndex: 0,
+      roundTitle: 'Christmas Films',
+    });
+    expect(screen.getByRole('heading', { name: 'Question 3' })).toBeInTheDocument();
+    expect(screen.getByText(/listen to the quizmaster/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('sends you to the join page if you have not joined', () => {
@@ -68,14 +82,13 @@ describe('Play page', () => {
     expect(screen.getByText('2 players so far')).toBeInTheDocument();
   });
 
-  it('shows the question with a countdown, and locks in a tapped answer', async () => {
+  it('shows the question number with a countdown, and locks in a tapped answer', async () => {
     const user = userEvent.setup();
     const h = renderApp('/play', joinedAsNan);
     openQuestion(h);
 
-    expect(screen.getByRole('heading', { name: mc.prompt })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Question 1' })).toBeInTheDocument();
     expect(screen.getByLabelText('20 seconds left')).toBeInTheDocument();
-    expect(screen.getByText(/question 1 of 5/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Rudolph' }));
     expect(h.connection().sent).toContainEqual({
@@ -98,7 +111,6 @@ describe('Play page', () => {
       index: 1,
       roundIndex: 0,
       roundTitle: 'Books',
-      prompt: 'Who wrote A Christmas Carol?',
       timeLimitSeconds: 30,
     });
 
@@ -149,17 +161,17 @@ describe('Play page', () => {
       type: 'answer.revealed',
       questionIndex: 0,
       correctAnswer: 'Rudolph',
-      you: { correct: true, points: 1375 },
+      you: { correct: true, points: 75 },
     });
     expect(screen.getByRole('heading', { name: 'Rudolph' })).toBeInTheDocument();
-    expect(screen.getByText(/you got it! \+1,375/i)).toBeInTheDocument();
+    expect(screen.getByText(/you got it! \+75/i)).toBeInTheDocument();
 
     const standings = [
-      { playerId: 'p2', name: 'Dad', score: 1500, rank: 1 },
-      { playerId: 'p1', name: 'Nan', score: 1375, rank: 2 },
+      { playerId: 'p2', name: 'Dad', score: 100, rank: 1 },
+      { playerId: 'p1', name: 'Nan', score: 1, rank: 2 },
     ];
     h.connection().receive({ type: 'scoreboard.updated', standings });
-    expect(screen.getByText(/you’re/i)).toHaveTextContent('#2 with 1,375 points');
+    expect(screen.getByText(/you’re/i)).toHaveTextContent(/#2 with 1 point$/);
 
     h.connection().receive({ type: 'game.finished', podium: standings });
     expect(screen.getByRole('heading', { name: /that’s the quiz/i })).toBeInTheDocument();
@@ -186,8 +198,6 @@ describe('Play page', () => {
       index: 0,
       roundIndex: 0,
       roundTitle: 'Music',
-      prompt: 'Name that tune!',
-      audio: { url: '/media/clip.mp3' },
       timeLimitSeconds: 20,
     });
     // Phones stay silent: the host screen plays the clip.
@@ -206,10 +216,10 @@ describe('Play page', () => {
       type: 'answer.revealed',
       questionIndex: 0,
       correctAnswer: 'Last Christmas by Wham!',
-      you: { correct: false, points: 688, parts: { title: true, artist: false } },
+      you: { correct: false, points: 38, parts: { title: true, artist: false } },
     });
     expect(screen.getByText('Title ✅ · Artist ❌')).toBeInTheDocument();
-    expect(screen.getByText(/half right! \+688/i)).toBeInTheDocument();
+    expect(screen.getByText(/half right! \+38/i)).toBeInTheDocument();
   });
 
   it('closes the connection when leaving the page', () => {
@@ -226,23 +236,24 @@ describe('Play page after a reconnect', () => {
       type: 'game.state',
       state: state({
         phase: 'ANSWER_REVEALED',
+        questionIndex: 0,
         question: mc,
         roundIndex: 0,
         roundTitle: 'Christmas Films',
       }),
       serverNow: 1_000_000,
-      reveal: { questionIndex: 0, correctAnswer: 'Rudolph', you: { correct: true, points: 1375 } },
+      reveal: { questionIndex: 0, correctAnswer: 'Rudolph', you: { correct: true, points: 75 } },
       yourAnswer: { questionIndex: 0 },
     });
     expect(screen.getByRole('heading', { name: 'Rudolph' })).toBeInTheDocument();
-    expect(screen.getByText(/you got it! \+1,375/i)).toBeInTheDocument();
+    expect(screen.getByText(/you got it! \+75/i)).toBeInTheDocument();
   });
 
   it('shows "locked in" instead of the choices if the answer was already recorded', () => {
     const h = renderApp('/play', joinedAsNan);
     h.connection().receive({
       type: 'game.state',
-      state: state({ phase: 'QUESTION_OPEN', question: mc, deadline: 1_020_000 }),
+      state: state({ phase: 'QUESTION_OPEN', questionIndex: 0, question: mc, deadline: 1_020_000 }),
       serverNow: 1_000_000,
       yourAnswer: { questionIndex: 0 },
     });
