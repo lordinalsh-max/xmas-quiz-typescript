@@ -93,10 +93,10 @@ describe('scoreQuestion', () => {
       { playerId: 'grace', answer: choice(1), receivedAt: deadline + 1_000 },
     ]);
     expect(results).toEqual([
-      { playerId: 'fast', correct: true, points: 1500 },
-      { playerId: 'half', correct: true, points: 1250 },
+      { playerId: 'fast', correct: true, points: 100 },
+      { playerId: 'half', correct: true, points: 51 },
       { playerId: 'wrong', correct: false, points: 0 },
-      { playerId: 'grace', correct: true, points: 1000 },
+      { playerId: 'grace', correct: true, points: 1 },
     ]);
   });
 
@@ -104,7 +104,7 @@ describe('scoreQuestion', () => {
     const [result] = scoreQuestion(ft, openedAt, [
       { playerId: 'p', answer: text('charles dikens'), receivedAt: openedAt + 20_000 },
     ]);
-    expect(result).toEqual({ playerId: 'p', correct: true, points: 1000 });
+    expect(result).toEqual({ playerId: 'p', correct: true, points: 1 });
   });
 
   it('returns nothing when nobody answered', () => {

@@ -7,7 +7,7 @@ Status: approved 2026-12-05. Region `eu-west-2`. Repo `lordinalsh-max/xmas-quiz-
 ```mermaid
 flowchart LR
   subgraph Clients
-    H[Host browser<br/>laptop / TV]
+    H[Host browser<br/>quizmaster only]
     P[Player phones<br/>x ~15]
   end
   subgraph Edge
@@ -50,7 +50,7 @@ flowchart LR
   presigned POST; CloudFront serves them same-origin at `/media/*`. A question stores only the
   key (`image: { key }`), so it can be multiple choice or free text with a picture.
 - Timing is host-driven; server stores `deadline`; no server-side timers. Answers later than
-  `deadline + 1.5s` are rejected. Speed bonus uses server receive time.
+  `deadline + 1.5s` are rejected. Scores use server receive time.
 - Host passphrase hash in SSM (never committed); `createGame` returns a `hostToken`.
   `joinGame` returns `playerId` + `playerToken` (sessionStorage) so a player can reconnect.
 - `packages/shared` holds zod schemas + message types used by both frontend and backend.
@@ -59,21 +59,22 @@ flowchart LR
 
 ### State machine
 
-`LOBBY → ROUND_INTRO → QUESTION_OPEN → QUESTION_CLOSED → ANSWER_REVEALED → SCOREBOARD → (next) … → FINISHED`.
+`LOBBY → ROUND_INTRO → QUESTION_READY → QUESTION_OPEN → QUESTION_CLOSED → ANSWER_REVEALED → SCOREBOARD → (next) … → FINISHED`.
 `transition(state, command, { now, layout }): Result<GameState, TransitionError>` — pure.
 Implemented in `apps/backend/src/domain/gameState.ts`. Question indexes are global across
-rounds. `next` within a round opens the next question directly; crossing into a new round goes
+rounds. In `QUESTION_READY` the quizmaster reads the question aloud; `openQuestion` then starts
+the clock (ADR 0016). `next` within a round goes to `QUESTION_READY`; crossing into a new round goes
 via `ROUND_INTRO`; `next` is also allowed from `ANSWER_REVEALED` (skip the scoreboard);
 `revealAnswer` is allowed straight from `QUESTION_OPEN`; `endGame` works from any phase except
 `FINISHED`.
 
 ### Scoring
 
-Correct = 1000 + speed bonus `round(500 × (1 − elapsed/limit))` clamped 0..500. Answers in the
-1.5 s grace period after the deadline score the base 1000 only.
+Correct = `round(1 + 99 × (1 − elapsed/limit))` clamped 1..100, so 100 is instant and 1 is at the
+time limit. Answers in the 1.5 s grace period after the deadline score 1 (Phase 11, ADR 0016).
 
 Song questions (Phase 9, ADR 0014) mark title and artist separately: each right half is worth
-half of (1000 + speed bonus), rounded. Marking returns a fraction (0, 0.5, 1); multiple choice
+half of that score, rounded. Marking returns a fraction (0, 0.5, 1); multiple choice
 and free text are always 0 or 1, so their scores are unchanged.
 
 Free text is normalised (Unicode accents removed, case, punctuation, `&` → "and", leading
@@ -130,12 +131,15 @@ creation; connections after 3 h (API Gateway's 2 h connection limit plus slack).
 ## WebSocket protocol
 
 Client → server: `sync`, `ping`, `player.submitAnswer` (answer kinds `choice`, `text`, `song`), `host.command`.
-Server → client: `game.state`, `lobby.playerJoined`, `round.started`, `question.opened`, `answer.ack`,
+Server → client: `game.state`, `lobby.playerJoined`, `round.started`, `question.ready`, `question.opened`, `answer.ack`,
 `answers.progress`, `question.closed`, `answer.revealed`, `scoreboard.updated`,
 `game.finished`, `pong`, `error`.
 `$connect` can't send messages, so the client sends `sync` after `open`. While connected the
 client sends `ping` every 60 s and replaces a socket that sends nothing back within 10 s
 (Phase 7, ADR 0012); `docs/debugging-with-wireshark.md` shows both failures it prevents.
+
+Questions are tailored by role: only the host is ever sent the prompt or a song clip. Players get
+the question number in `question.ready`, then choices and any picture in `question.opened`.
 
 `game.state` is sent per connection and is a complete snapshot for redrawing the screen after a
 reconnect (added in Phase 5, after a browser test showed a phone that slept through a reveal
@@ -166,7 +170,8 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 0001 single-table · 0002 WebSocket vs polling · 0003 Lambda vs containers ·
 0004 two test runners · 0005 OIDC · 0006 host-driven timing · 0007 DynamoDB Local in CI ·
 0008 Terraform environments · 0009 TypeScript 6 · 0010 promotion to prod · 0011 alarms and budget ·
-0012 application heartbeat · 0013 media uploads · 0014 song questions · 0015 media library.
+0012 application heartbeat · 0013 media uploads · 0014 song questions · 0015 media library ·
+0016 quizmaster-led questions.
 
 ## Phases
 
@@ -180,3 +185,4 @@ OIDC roles: plan (read-only), staging deploy, prod deploy (restricted context).
 8. Media uploads; GIF/picture on any question ("which film is this?").
 9. Song questions: clip plays on the host screen; title and artist marked separately.
 10. Media library: bulk upload named files, choose them in the editor, build rounds from a folder.
+11. Quizmaster-led questions: read aloud, then open answers; phones show only the question number; scores 1-100.

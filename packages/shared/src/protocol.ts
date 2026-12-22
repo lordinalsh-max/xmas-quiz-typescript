@@ -40,6 +40,7 @@ export interface YourResult {
 
 export const HOST_COMMANDS = [
   'startGame',
+  'showQuestion',
   'openQuestion',
   'closeQuestion',
   'revealAnswer',
@@ -82,6 +83,8 @@ export function parseClientMessage(raw: string | undefined): ClientMessage | nul
 export type GamePhaseName =
   | 'LOBBY'
   | 'ROUND_INTRO'
+  /** The quizmaster is reading the question aloud; answers aren't open yet (ADR 0016). */
+  | 'QUESTION_READY'
   | 'QUESTION_OPEN'
   | 'QUESTION_CLOSED'
   | 'ANSWER_REVEALED'
@@ -95,7 +98,8 @@ export type GamePhaseName =
  */
 export const LEGAL_HOST_COMMANDS: Readonly<Record<GamePhaseName, readonly HostCommand[]>> = {
   LOBBY: ['startGame', 'endGame'],
-  ROUND_INTRO: ['openQuestion', 'endGame'],
+  ROUND_INTRO: ['showQuestion', 'endGame'],
+  QUESTION_READY: ['openQuestion', 'endGame'],
   QUESTION_OPEN: ['closeQuestion', 'revealAnswer', 'endGame'],
   QUESTION_CLOSED: ['revealAnswer', 'endGame'],
   ANSWER_REVEALED: ['showScoreboard', 'next', 'endGame'],
@@ -126,6 +130,9 @@ export interface PublicGameState {
   readonly roundIndex: number | null;
   readonly roundTitle: string | null;
   readonly totalQuestions: number;
+  /** Which question the game is on. Set even while `question` is withheld from players. */
+  readonly questionIndex: number | null;
+  /** For players this is null until answers open, and never includes the prompt. */
   readonly question: PublicQuestion | null;
   readonly deadline: number | null;
   readonly players: readonly PublicPlayer[];
@@ -166,6 +173,14 @@ export type ServerMessage =
       readonly type: 'round.started';
       readonly roundIndex: number;
       readonly roundTitle: string;
+    }
+  | {
+      readonly type: 'question.ready';
+      readonly questionIndex: number;
+      readonly roundIndex: number;
+      readonly roundTitle: string;
+      /** Host only: what to read out. Players are told just the question number. */
+      readonly question?: PublicQuestion;
     }
   | {
       readonly type: 'question.opened';

@@ -16,7 +16,7 @@ import {
   type AnswerResult,
 } from '../domain/answers.ts';
 import { currentQuestionIndex, layoutOf, transition } from '../domain/gameState.ts';
-import { questionAt, toPublicQuestion } from '../domain/quizNavigation.ts';
+import { questionAt, toHostQuestion, toPlayerQuestion } from '../domain/quizNavigation.ts';
 import { err, ok, type Result } from '../domain/result.ts';
 import { podium, rankStandings } from '../domain/scoring.ts';
 import { tokenMatchesHash } from '../security.ts';
@@ -153,7 +153,7 @@ export class LiveService {
 
     await this.reply(connection, {
       type: 'game.state',
-      state: toPublicGameState(game.meta, game.quiz, players, connections),
+      state: toPublicGameState(game.meta, game.quiz, players, connections, connection.role),
       serverNow: this.deps.clock.now(),
       ...(reveal ? { reveal } : {}),
       ...(mine ? { yourAnswer: { questionIndex: mine.questionIndex } } : {}),
@@ -266,7 +266,7 @@ export class LiveService {
     await this.announce({ ...meta, state: next, version: saved.value }, quiz, results);
   }
 
-  /** Tells every client what just happened, personalising the reveal for each player. */
+  /** Tells every client what just happened, tailored to what each one may see. */
   private async announce(
     meta: GameMeta,
     quiz: QuizInput,
@@ -285,15 +285,27 @@ export class LiveService {
           roundIndex: state.roundIndex,
           roundTitle: quiz.rounds[state.roundIndex]?.title ?? '',
         });
+      case 'QUESTION_READY': {
+        const entry = questionAt(quiz, state.questionIndex);
+        if (!entry) return;
+        return sendToAll(this.deps, connections, (c): ServerMessage => ({
+          type: 'question.ready',
+          questionIndex: entry.index,
+          roundIndex: entry.roundIndex,
+          roundTitle: entry.roundTitle,
+          ...(c.role === 'host' ? { question: toHostQuestion(entry) } : {}),
+        }));
+      }
       case 'QUESTION_OPEN': {
         const entry = questionAt(quiz, state.questionIndex);
         if (!entry) return;
-        return everyone({
+        const serverNow = this.deps.clock.now();
+        return sendToAll(this.deps, connections, (c): ServerMessage => ({
           type: 'question.opened',
-          question: toPublicQuestion(entry),
+          question: c.role === 'host' ? toHostQuestion(entry) : toPlayerQuestion(entry),
           deadline: state.deadline,
-          serverNow: this.deps.clock.now(),
-        });
+          serverNow,
+        }));
       }
       case 'QUESTION_CLOSED':
         return everyone({ type: 'question.closed', questionIndex: state.questionIndex });

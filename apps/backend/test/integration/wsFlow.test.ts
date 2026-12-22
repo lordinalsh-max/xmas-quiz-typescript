@@ -207,12 +207,33 @@ describe('a whole game', () => {
       });
     }
 
-    // Open Q0 (20 s limit). Everyone sees the question — and never the answer.
+    // The quizmaster gets the question to read out; players only learn its number.
+    await command(host, 'showQuestion', t0 + 500);
+    expect(h.broadcaster.only(host, 'question.ready')).toMatchObject({
+      questionIndex: 0,
+      question: { prompt: 'Which reindeer has a red nose?' },
+    });
+    for (const c of [nanC, dadC]) {
+      expect(h.broadcaster.only(c, 'question.ready')).toEqual({
+        type: 'question.ready',
+        questionIndex: 0,
+        roundIndex: 0,
+        roundTitle: 'Christmas Films',
+      });
+    }
+
+    // Open Q0 (20 s limit). Players can answer now, but still aren't shown the question.
     await command(host, 'openQuestion', t0 + 1_000);
     for (const c of all) {
       const opened = h.broadcaster.only(c, 'question.opened');
       expect(opened.deadline).toBe(t0 + 1_000 + 20_000);
-      expect(opened.question).toMatchObject({ index: 0, prompt: 'Which reindeer has a red nose?' });
+      expect(opened.question).toMatchObject({
+        index: 0,
+        choices: ['Dasher', 'Rudolph', 'Blitzen'],
+      });
+      expect(opened.question.prompt).toBe(
+        c === host ? 'Which reindeer has a red nose?' : undefined,
+      );
       expect(JSON.stringify(opened)).not.toContain('correctIndex');
     }
 
@@ -240,7 +261,7 @@ describe('a whole game', () => {
       type: 'answer.revealed',
       questionIndex: 0,
       correctAnswer: 'Rudolph',
-      you: { correct: true, points: 1375 }, // 1000 + 500 × (1 − 5/20)
+      you: { correct: true, points: 75 }, // 1 + 99 × (1 − 5/20), rounded
     });
     expect(h.broadcaster.only(dadC, 'answer.revealed').you).toEqual({ correct: false, points: 0 });
     expect(h.broadcaster.only(host, 'answer.revealed')).not.toHaveProperty('you');
@@ -251,12 +272,14 @@ describe('a whole game', () => {
         .only(dadC, 'scoreboard.updated')
         .standings.map((s) => [s.name, s.score, s.rank]),
     ).toEqual([
-      ['Nan', 1375, 1],
+      ['Nan', 75, 1],
       ['Dad', 0, 2],
     ]);
 
-    // Q1 is in the same round: `next` opens it directly (no round intro). 30 s limit.
-    await command(host, 'next', t0 + 30_000);
+    // Q1 is in the same round: `next` goes straight to reading it out (no round intro).
+    await command(host, 'next', t0 + 27_000);
+    expect(h.broadcaster.only(nanC, 'question.ready').questionIndex).toBe(1);
+    await command(host, 'openQuestion', t0 + 30_000); // 30 s limit
     expect(h.broadcaster.only(nanC, 'question.opened').question.index).toBe(1);
     expect(h.broadcaster.take(nanC, 'round.started')).toEqual([]);
 
@@ -277,7 +300,7 @@ describe('a whole game', () => {
     await command(host, 'revealAnswer', t0 + 62_000);
     expect(h.broadcaster.only(dadC, 'answer.revealed').you).toEqual({
       correct: true,
-      points: 1250,
+      points: 51,
     });
 
     // Skip the scoreboard: `next` crosses into round 2 via an intro.
@@ -286,22 +309,23 @@ describe('a whole game', () => {
       roundIndex: 1,
       roundTitle: 'Music',
     });
+    await command(host, 'showQuestion', t0 + 63_500);
     await command(host, 'openQuestion', t0 + 64_000);
-    await answer(nanC, 2, { kind: 'choice', choiceIndex: 0 }, t0 + 64_000); // instant: full bonus
+    await answer(nanC, 2, { kind: 'choice', choiceIndex: 0 }, t0 + 64_000); // instant: full marks
     await command(host, 'revealAnswer', t0 + 70_000);
     await command(host, 'next', t0 + 71_000); // no questions left → finished
 
     const { podium } = h.broadcaster.only(nanC, 'game.finished');
     expect(podium.map((s) => [s.name, s.score, s.rank])).toEqual([
-      ['Nan', 1375 + 1500, 1],
-      ['Dad', 1250, 2],
+      ['Nan', 75 + 100, 1],
+      ['Dad', 51, 2],
     ]);
     const stored = await h.deps.games.listPlayers(
       (await h.deps.games.getConnection(nanC))?.gameId ?? '',
     );
     expect(Object.fromEntries(stored.map((p) => [p.playerId, p.score]))).toEqual({
-      [nan.playerId]: 2875,
-      [dad.playerId]: 1250,
+      [nan.playerId]: 175,
+      [dad.playerId]: 51,
     });
   });
 });
@@ -311,6 +335,7 @@ describe('answer timing and phase rules', () => {
     const lobby = await setUpLobby();
     const t0 = h.clock.time;
     await command(ids().host, 'startGame', t0);
+    await command(ids().host, 'showQuestion', t0);
     await command(ids().host, 'openQuestion', t0);
     h.broadcaster.sent.clear();
     return { ...lobby, t0 };
@@ -371,6 +396,94 @@ describe('answer timing and phase rules', () => {
   });
 });
 
+describe('reading the question out (before answers open)', () => {
+  const pictureQuiz: QuizInput = {
+    title: 'Pictures',
+    rounds: [
+      {
+        title: 'Films',
+        questions: [
+          {
+            kind: 'multipleChoice',
+            prompt: 'Which film is this?',
+            choices: ['Elf', 'Home Alone'],
+            correctIndex: 0,
+            image: { key: 'media/elf.gif' },
+            timeLimitSeconds: 20,
+          },
+        ],
+      },
+    ],
+  };
+
+  async function readFirstQuestion() {
+    const lobby = await setUpLobby(pictureQuiz);
+    await command(ids().host, 'startGame', 0);
+    await command(ids().host, 'showQuestion', 0);
+    return lobby;
+  }
+
+  it('rejects an answer sent early', async () => {
+    await readFirstQuestion();
+    await answer(ids().nan, 0, { kind: 'choice', choiceIndex: 0 }, 1);
+    expect(h.broadcaster.only(ids().nan, 'error').code).toBe('NOT_ACCEPTING_ANSWERS');
+  });
+
+  it('keeps choices and picture from players until answers open', async () => {
+    await readFirstQuestion();
+    await message(wsEvent(ids().nan, { type: 'sync' }));
+    const before = JSON.stringify(h.broadcaster.take(ids().nan));
+    expect(before).not.toContain('Home Alone');
+    expect(before).not.toContain('elf.gif');
+
+    await command(ids().host, 'openQuestion', 0);
+    expect(h.broadcaster.only(ids().nan, 'question.opened').question).toMatchObject({
+      choices: ['Elf', 'Home Alone'],
+      image: { url: '/media/elf.gif' },
+    });
+  });
+
+  it('resyncs the host with the question and a player with only its number', async () => {
+    await readFirstQuestion();
+    await message(wsEvent(ids().host, { type: 'sync' }));
+    await message(wsEvent(ids().nan, { type: 'sync' }));
+    const common = {
+      phase: 'QUESTION_READY',
+      questionIndex: 0,
+      roundTitle: 'Films',
+      deadline: null,
+    };
+    expect(h.broadcaster.only(ids().host, 'game.state').state).toMatchObject({
+      ...common,
+      question: { prompt: 'Which film is this?' },
+    });
+    expect(h.broadcaster.only(ids().nan, 'game.state').state).toMatchObject({
+      ...common,
+      question: null,
+    });
+  });
+
+  it('never sends a player the question text, in any phase', async () => {
+    await setUpLobby(pictureQuiz);
+    const steps: HostCommand[] = [
+      'startGame',
+      'showQuestion',
+      'openQuestion',
+      'closeQuestion',
+      'revealAnswer',
+      'showScoreboard',
+      'next',
+    ];
+    for (const step of steps) {
+      await command(ids().host, step, 0);
+      await message(wsEvent(ids().nan, { type: 'sync' }));
+    }
+    const received = h.broadcaster.take(ids().nan);
+    expect(received.at(-1)).toMatchObject({ type: 'game.state', state: { phase: 'FINISHED' } });
+    expect(JSON.stringify(received)).not.toContain('Which film is this?');
+  });
+});
+
 describe('disconnects', () => {
   it('removes the connection on $disconnect and stops sending to it', async () => {
     await setUpLobby();
@@ -424,6 +537,7 @@ describe('resync after a phone sleeps (game.state carries what was missed)', () 
     const { game, nan } = await setUpLobby();
     const t0 = h.clock.time;
     await command(ids().host, 'startGame', t0);
+    await command(ids().host, 'showQuestion', t0);
     await command(ids().host, 'openQuestion', t0);
     await answer(ids().nan, 0, { kind: 'choice', choiceIndex: 1 }, t0 + 1_000);
     await disconnect(wsEvent(ids().nan));
@@ -437,6 +551,7 @@ describe('resync after a phone sleeps (game.state carries what was missed)', () 
   it('does not claim an answer for a player who has not answered', async () => {
     const { game, dad } = await setUpLobby();
     await command(ids().host, 'startGame', 0);
+    await command(ids().host, 'showQuestion', 0);
     await command(ids().host, 'openQuestion', 0);
     const state = await rejoin(game.gameId, dad, 'dad-awake');
     expect(state.yourAnswer).toBeUndefined();
@@ -446,6 +561,7 @@ describe('resync after a phone sleeps (game.state carries what was missed)', () 
     const { game, nan, dad } = await setUpLobby();
     const t0 = h.clock.time;
     await command(ids().host, 'startGame', t0);
+    await command(ids().host, 'showQuestion', t0);
     await command(ids().host, 'openQuestion', t0);
     await answer(ids().nan, 0, { kind: 'choice', choiceIndex: 1 }, t0 + 5_000);
     await disconnect(wsEvent(ids().nan));
@@ -456,7 +572,7 @@ describe('resync after a phone sleeps (game.state carries what was missed)', () 
     expect(nanState.reveal).toEqual({
       questionIndex: 0,
       correctAnswer: 'Rudolph',
-      you: { correct: true, points: 1375 },
+      you: { correct: true, points: 75 },
     });
     // Dad never answered: told so, rather than left guessing.
     const dadState = await rejoin(game.gameId, dad, 'dad-awake');
@@ -490,22 +606,26 @@ describe('song questions', () => {
     ],
   };
 
-  it('sends the clip URL, never the answers, when the question opens', async () => {
+  it('sends the clip URL to the host only, and the answers to nobody', async () => {
     await setUpLobby(songQuiz);
     await command(ids().host, 'startGame', 0);
+    await command(ids().host, 'showQuestion', 0);
     await command(ids().host, 'openQuestion', 0);
-    const opened = h.broadcaster.only(ids().nan, 'question.opened');
-    expect(opened.question).toMatchObject({
+    const toHost = h.broadcaster.only(ids().host, 'question.opened');
+    expect(toHost.question).toMatchObject({
       kind: 'song',
       audio: { url: '/media/last-christmas.mp3' },
     });
-    expect(JSON.stringify(opened)).not.toContain('Wham');
+    const toPlayer = h.broadcaster.only(ids().nan, 'question.opened');
+    expect(toPlayer.question).not.toHaveProperty('audio');
+    expect(JSON.stringify([toHost, toPlayer])).not.toContain('Wham');
   });
 
   it('rejects a song answer with both parts empty', async () => {
     await setUpLobby(songQuiz);
     const t0 = h.clock.time;
     await command(ids().host, 'startGame', t0);
+    await command(ids().host, 'showQuestion', t0);
     await command(ids().host, 'openQuestion', t0);
     h.broadcaster.sent.clear();
     await answer(ids().nan, 0, { kind: 'song', title: ' ', artist: '' }, t0 + 1_000);
@@ -516,6 +636,7 @@ describe('song questions', () => {
     const { game, nan } = await setUpLobby(songQuiz);
     const t0 = h.clock.time;
     await command(ids().host, 'startGame', t0);
+    await command(ids().host, 'showQuestion', t0);
     await command(ids().host, 'openQuestion', t0);
     // Nan knows the title only; Dad gets both (with a typo in the title).
     await answer(ids().nan, 0, { kind: 'song', title: 'last christmas', artist: '' }, t0 + 5_000);
@@ -528,16 +649,16 @@ describe('song questions', () => {
     h.broadcaster.sent.clear();
     await command(ids().host, 'revealAnswer', t0 + 12_000);
 
-    // 1000 + 500 × 15/20 = 1375, halved = 687.5 → 688.
+    // (1 + 99 × 15/20) / 2 = 37.6 → 38.
     expect(h.broadcaster.only(ids().nan, 'answer.revealed')).toEqual({
       type: 'answer.revealed',
       questionIndex: 0,
       correctAnswer: 'Last Christmas by Wham!',
-      you: { correct: false, points: 688, parts: { title: true, artist: false } },
+      you: { correct: false, points: 38, parts: { title: true, artist: false } },
     });
     expect(h.broadcaster.only(ids().dad, 'answer.revealed').you).toEqual({
       correct: true,
-      points: 1250,
+      points: 51,
       parts: { title: true, artist: true },
     });
 
@@ -554,15 +675,15 @@ describe('song questions', () => {
     await message(wsEvent('nan-back', { type: 'sync' }));
     expect(h.broadcaster.only('nan-back', 'game.state').reveal?.you).toEqual({
       correct: false,
-      points: 688,
+      points: 38,
       parts: { title: true, artist: false },
     });
 
     await command(ids().host, 'showScoreboard', t0 + 13_000);
     const standings = h.broadcaster.only(ids().host, 'scoreboard.updated').standings;
     expect(standings.map((s) => [s.name, s.score])).toEqual([
-      ['Dad', 1250],
-      ['Nan', 688],
+      ['Dad', 51],
+      ['Nan', 38],
     ]);
   });
 });

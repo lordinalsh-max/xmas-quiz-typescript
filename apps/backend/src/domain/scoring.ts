@@ -1,10 +1,10 @@
 import type { Standing } from '@xmas-quiz/shared';
 
 export const SCORING = {
-  /** Points for any correct answer. */
-  base: 1000,
-  /** Extra points for answering instantly, falling linearly to 0 at the time limit. */
-  maxSpeedBonus: 500,
+  /** Points for answering correctly the instant answers open... */
+  max: 100,
+  /** ...falling linearly to this at the time limit. */
+  min: 1,
   podiumPlaces: 3,
 } as const;
 
@@ -19,16 +19,16 @@ export interface PointsInput {
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * 1000 for a correct answer plus up to 500 for speed:
- *   bonus = round(500 × (1 − elapsed / limit)), clamped to 0..500.
- * Answers accepted during the grace period after the deadline still score the base points.
+ * A correct answer scores 100 if instant, falling in a straight line to 1 at the time limit:
+ *   points = round(1 + 99 × (1 − elapsed / limit)), clamped to 1..100.
+ * Answers accepted during the grace period after the deadline still score 1.
  * A partly right answer (half a song) earns that share of the total, rounded.
  */
 export function pointsFor({ fraction, elapsedMs, timeLimitMs }: PointsInput): number {
   const share = clamp(fraction, 0, 1);
   if (share === 0) return 0;
   const fractionRemaining = timeLimitMs > 0 ? clamp(1 - elapsedMs / timeLimitMs, 0, 1) : 0;
-  return Math.round(share * (SCORING.base + SCORING.maxSpeedBonus * fractionRemaining));
+  return Math.round(share * (SCORING.min + (SCORING.max - SCORING.min) * fractionRemaining));
 }
 
 export interface ScoredPlayer {

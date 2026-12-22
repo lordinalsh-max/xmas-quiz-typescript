@@ -9,22 +9,22 @@ describe('pointsFor', () => {
   });
 
   it.each([
-    [0, 1500], // instant: base + full bonus
-    [5_000, 1375], // 75% of time left
-    [10_000, 1250], // halfway
-    [19_999, 1000], // bonus rounds to 0
-    [20_000, 1000], // exactly at the limit
-    [21_000, 1000], // inside the grace period: no bonus, still correct
-    [-500, 1500], // receive time before open (clock skew between Lambdas): clamp, don't exceed max
+    [0, 100], // instant
+    [5_000, 75], // 1 + 99 × 0.75 = 75.25
+    [10_000, 51], // halfway: 50.5 rounds up
+    [19_999, 1],
+    [20_000, 1], // exactly at the limit
+    [21_000, 1], // inside the grace period: still correct, so still scores
+    [-500, 100], // receive time before open (clock skew between Lambdas): clamp, don't exceed max
   ])('elapsed %ims → %i points', (elapsedMs, expected) => {
     expect(pointsFor({ fraction: 1, elapsedMs, timeLimitMs })).toBe(expected);
   });
 
-  it('never exceeds the maximum', () => {
+  it('always stays between 1 and 100', () => {
     for (let elapsedMs = -1000; elapsedMs <= 25_000; elapsedMs += 250) {
       const points = pointsFor({ fraction: 1, elapsedMs, timeLimitMs });
-      expect(points).toBeGreaterThanOrEqual(SCORING.base);
-      expect(points).toBeLessThanOrEqual(SCORING.base + SCORING.maxSpeedBonus);
+      expect(points).toBeGreaterThanOrEqual(SCORING.min);
+      expect(points).toBeLessThanOrEqual(SCORING.max);
     }
   });
 
@@ -37,8 +37,8 @@ describe('pointsFor', () => {
     }
   });
 
-  it('gives base points only when the time limit is zero (defensive)', () => {
-    expect(pointsFor({ fraction: 1, elapsedMs: 0, timeLimitMs: 0 })).toBe(SCORING.base);
+  it('gives the minimum when the time limit is zero (defensive)', () => {
+    expect(pointsFor({ fraction: 1, elapsedMs: 0, timeLimitMs: 0 })).toBe(SCORING.min);
   });
 });
 

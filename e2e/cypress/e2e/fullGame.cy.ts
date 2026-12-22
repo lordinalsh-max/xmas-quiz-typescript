@@ -1,6 +1,6 @@
 /**
- * A whole game against a real deployment: the host runs it in the browser exactly as on the
- * family TV, while two players (simulated phones, see src/players.ts) join, answer and get
+ * A whole game against a real deployment: the host runs it in the browser exactly as the
+ * quizmaster does, while two players (simulated phones, see src/players.ts) join, answer and get
  * their results. Proves CloudFront, both APIs, every Lambda, DynamoDB and the WebSocket
  * fan-out work together.
  *
@@ -46,6 +46,7 @@ describe('a full game', () => {
     cy.contains('h1', 'Test round');
     cy.contains('button', 'Show the question').click();
     cy.contains('h1', 'Which reindeer has a red nose?');
+    cy.contains('button', 'Open answers').click();
     cy.task('answer', {
       questionIndex: 0,
       answers: {
@@ -59,7 +60,7 @@ describe('a full game', () => {
     cy.contains('Answer: Rudolph');
     cy.task<Record<string, Reveal>>('reveals', 0).then((r) => {
       expect(r['Alice']?.correct, 'Alice correct').to.equal(true);
-      expect(r['Alice']?.points, 'Alice points').to.be.within(1000, 1500);
+      expect(r['Alice']?.points, 'Alice points').to.be.within(1, 100);
       expect(r['Bob'], 'Bob').to.deep.equal({ correct: false, points: 0 });
     });
 
@@ -70,6 +71,7 @@ describe('a full game', () => {
     // --- Question 2 (free text) follows directly: same round.
     cy.contains('button', 'Next').click();
     cy.contains('h1', 'What do you build out of snow?');
+    cy.contains('button', 'Open answers').click();
     cy.task('answer', {
       questionIndex: 1,
       answers: {

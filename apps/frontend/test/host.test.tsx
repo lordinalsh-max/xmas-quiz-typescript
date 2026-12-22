@@ -14,12 +14,13 @@ const lobby: PublicGameState = {
   roundIndex: null,
   roundTitle: null,
   totalQuestions: 3,
+  questionIndex: null,
   question: null,
   deadline: null,
   players: [{ playerId: 'p1', name: 'Nan', score: 0, connected: true }],
 };
 
-const question: PublicQuestion = {
+const question = {
   kind: 'multipleChoice',
   index: 0,
   roundIndex: 0,
@@ -27,7 +28,7 @@ const question: PublicQuestion = {
   prompt: 'Which reindeer has a red nose?',
   choices: ['Dasher', 'Rudolph'],
   timeLimitSeconds: 20,
-};
+} as const satisfies PublicQuestion;
 
 const controls = () => within(screen.getByRole('group', { name: 'Game controls' }));
 const buttonNames = () =>
@@ -130,6 +131,16 @@ describe('Host: running a game', () => {
     const conn = h.connection();
     conn.receive({ type: 'game.state', state: lobby, serverNow: 1_000_000 });
     conn.receive({
+      type: 'question.ready',
+      questionIndex: 0,
+      roundIndex: 0,
+      roundTitle: 'Music',
+      question: song,
+    });
+    // Nothing to play while the question is read out: the clip starts for everyone at once.
+    expect(screen.queryByLabelText('Song clip')).not.toBeInTheDocument();
+    expect(play).not.toHaveBeenCalled();
+    conn.receive({
       type: 'question.opened',
       question: song,
       deadline: 1_020_000,
@@ -151,10 +162,22 @@ describe('Host: running a game', () => {
     pause.mockRestore();
   });
 
-  it('follows the game: question, progress, reveal, scores', () => {
+  it('follows the game: reading, question, progress, reveal, scores', () => {
     const h = renderApp('/host/game/g1', hosting);
     const conn = h.connection();
     conn.receive({ type: 'game.state', state: lobby, serverNow: 1_000_000 });
+    conn.receive({
+      type: 'question.ready',
+      questionIndex: 0,
+      roundIndex: 0,
+      roundTitle: 'Films',
+      question,
+    });
+    expect(screen.getByRole('heading', { name: question.prompt })).toBeInTheDocument();
+    expect(screen.getByText('Rudolph')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/seconds left/)).not.toBeInTheDocument();
+    expect(buttonNames()).toEqual(['Open answers', 'End game']);
+
     conn.receive({ type: 'question.opened', question, deadline: 1_020_000, serverNow: 1_000_000 });
 
     expect(screen.getByRole('heading', { name: question.prompt })).toBeInTheDocument();
@@ -168,7 +191,7 @@ describe('Host: running a game', () => {
 
     conn.receive({
       type: 'scoreboard.updated',
-      standings: [{ playerId: 'p1', name: 'Nan', score: 1375, rank: 1 }],
+      standings: [{ playerId: 'p1', name: 'Nan', score: 75, rank: 1 }],
     });
     expect(screen.getByRole('heading', { name: 'Scores' })).toBeInTheDocument();
     expect(buttonNames()).toEqual(['Next', 'End game']);

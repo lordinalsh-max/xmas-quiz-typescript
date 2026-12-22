@@ -22,6 +22,8 @@ export interface GameView {
   readonly phase: GamePhaseName;
   readonly round: { readonly index: number; readonly title: string } | null;
   readonly totalQuestions: number;
+  /** Set as soon as a question is announced; players get `question` only when answers open. */
+  readonly questionIndex: number | null;
   readonly question: PublicQuestion | null;
   readonly deadline: number | null;
   /** serverTime − localTime, so countdowns are right even if the phone's clock isn't. */
@@ -58,6 +60,7 @@ export const initialGameView: GameView = {
   phase: 'LOBBY',
   round: null,
   totalQuestions: 0,
+  questionIndex: null,
   question: null,
   deadline: null,
   clockOffsetMs: 0,
@@ -91,7 +94,7 @@ function applyServerMessage(state: GameView, message: ServerMessage, receivedAt:
   switch (message.type) {
     case 'game.state': {
       const s = message.state;
-      const sameQuestion = state.question?.index === s.question?.index;
+      const sameQuestion = state.questionIndex === s.questionIndex;
       return {
         ...state,
         synced: true,
@@ -100,6 +103,7 @@ function applyServerMessage(state: GameView, message: ServerMessage, receivedAt:
         phase: s.phase,
         round: s.roundIndex === null ? null : { index: s.roundIndex, title: s.roundTitle ?? '' },
         totalQuestions: s.totalQuestions,
+        questionIndex: s.questionIndex,
         question: s.question,
         deadline: s.deadline,
         clockOffsetMs: message.serverNow - receivedAt,
@@ -125,17 +129,32 @@ function applyServerMessage(state: GameView, message: ServerMessage, receivedAt:
         ...state,
         phase: 'ROUND_INTRO',
         round: { index: message.roundIndex, title: message.roundTitle },
+        questionIndex: null,
         question: null,
         deadline: null,
         progress: null,
         myAnswer: null,
         reveal: null,
       };
+    case 'question.ready':
+      return {
+        ...state,
+        phase: 'QUESTION_READY',
+        round: { index: message.roundIndex, title: message.roundTitle },
+        questionIndex: message.questionIndex,
+        question: message.question ?? null,
+        deadline: null,
+        progress: null,
+        myAnswer: null,
+        reveal: null,
+        error: null,
+      };
     case 'question.opened':
       return {
         ...state,
         phase: 'QUESTION_OPEN',
         round: { index: message.question.roundIndex, title: message.question.roundTitle },
+        questionIndex: message.question.index,
         question: message.question,
         deadline: message.deadline,
         clockOffsetMs: message.serverNow - receivedAt,
@@ -174,6 +193,7 @@ function applyServerMessage(state: GameView, message: ServerMessage, receivedAt:
         ...state,
         phase: 'FINISHED',
         podium: message.podium,
+        questionIndex: null,
         question: null,
         deadline: null,
       };

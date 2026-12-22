@@ -20,6 +20,7 @@ export const GameStateSchema: z.ZodType<GameState> = z.union([
     roundIndex: z.number().int(),
     nextQuestionIndex: z.number().int(),
   }),
+  z.object({ phase: z.literal('QUESTION_READY'), questionIndex: z.number().int() }),
   z.object({
     phase: Phase('QUESTION_OPEN', 'QUESTION_CLOSED'),
     questionIndex: z.number().int(),

@@ -46,13 +46,16 @@ describe('transition: the happy path through a whole game', () => {
     let state = initialState;
     const steps: HostCommand[] = [
       'startGame', // → ROUND_INTRO r0
+      'showQuestion', // → Q0 being read out
       'openQuestion', // → Q0 open
       'closeQuestion', // → Q0 closed
       'revealAnswer', // → revealed
       'showScoreboard', // → scoreboard
-      'next', // → Q1 open (same round, no intro)
+      'next', // → Q1 being read out (same round, no intro)
+      'openQuestion', // → Q1 open
       'revealAnswer', // → revealed (straight from open)
       'next', // → ROUND_INTRO r1 (skipping the scoreboard)
+      'showQuestion', // → Q2 being read out
       'openQuestion', // → Q2 open
       'revealAnswer',
       'showScoreboard',
@@ -64,13 +67,16 @@ describe('transition: the happy path through a whole game', () => {
     }
     expect(phases).toEqual([
       'ROUND_INTRO',
+      'QUESTION_READY',
       'QUESTION_OPEN',
       'QUESTION_CLOSED',
       'ANSWER_REVEALED',
       'SCOREBOARD',
+      'QUESTION_READY',
       'QUESTION_OPEN',
       'ANSWER_REVEALED',
       'ROUND_INTRO',
+      'QUESTION_READY',
       'QUESTION_OPEN',
       'ANSWER_REVEALED',
       'SCOREBOARD',
@@ -89,17 +95,27 @@ describe('transition: details', () => {
   });
 
   it('openQuestion stamps openedAt with ctx.now and computes the deadline', () => {
-    const intro = play(['startGame']);
-    const result = transition(intro, 'openQuestion', ctx(50_000));
+    const ready = play(['startGame', 'showQuestion']);
+    expect(ready).toEqual({ phase: 'QUESTION_READY', questionIndex: 0 }); // no clock yet
+    const result = transition(ready, 'openQuestion', ctx(50_000));
     expect(result).toEqual({
       ok: true,
       value: { phase: 'QUESTION_OPEN', questionIndex: 0, openedAt: 50_000, deadline: 70_000 },
     });
   });
 
-  it('next within a round opens the following question immediately with its own time limit', () => {
-    const scoreboard = play(['startGame', 'openQuestion', 'revealAnswer', 'showScoreboard']);
-    const result = transition(scoreboard, 'next', ctx(90_000));
+  it('next within a round reads out the following question, then opens it with its own limit', () => {
+    const scoreboard = play([
+      'startGame',
+      'showQuestion',
+      'openQuestion',
+      'revealAnswer',
+      'showScoreboard',
+    ]);
+    const ready = transition(scoreboard, 'next', ctx(80_000));
+    expect(ready).toEqual({ ok: true, value: { phase: 'QUESTION_READY', questionIndex: 1 } });
+    if (!ready.ok) throw new Error();
+    const result = transition(ready.value, 'openQuestion', ctx(90_000));
     expect(result).toEqual({
       ok: true,
       value: { phase: 'QUESTION_OPEN', questionIndex: 1, openedAt: 90_000, deadline: 100_000 },
@@ -107,7 +123,7 @@ describe('transition: details', () => {
   });
 
   it('closeQuestion keeps the timing so late answers can be judged', () => {
-    const open = play(['startGame', 'openQuestion']);
+    const open = play(['startGame', 'showQuestion', 'openQuestion']);
     const closed = play(['closeQuestion'], open);
     expect(closed).toMatchObject({ phase: 'QUESTION_CLOSED', questionIndex: 0 });
     if (open.phase !== 'QUESTION_OPEN' || closed.phase !== 'QUESTION_CLOSED') throw new Error();
@@ -118,10 +134,11 @@ describe('transition: details', () => {
     const states = [
       initialState,
       play(['startGame']),
-      play(['startGame', 'openQuestion']),
-      play(['startGame', 'openQuestion', 'closeQuestion']),
-      play(['startGame', 'openQuestion', 'revealAnswer']),
-      play(['startGame', 'openQuestion', 'revealAnswer', 'showScoreboard']),
+      play(['startGame', 'showQuestion']),
+      play(['startGame', 'showQuestion', 'openQuestion']),
+      play(['startGame', 'showQuestion', 'openQuestion', 'closeQuestion']),
+      play(['startGame', 'showQuestion', 'openQuestion', 'revealAnswer']),
+      play(['startGame', 'showQuestion', 'openQuestion', 'revealAnswer', 'showScoreboard']),
     ];
     for (const state of states) {
       expect(transition(state, 'endGame', ctx())).toEqual({
@@ -139,6 +156,14 @@ describe('transition: details', () => {
   it('finishes rather than crashing if a stored round intro points past the end of the quiz', () => {
     // e.g. the persisted state outlived an edit to the quiz snapshot
     const corrupt: GameState = { phase: 'ROUND_INTRO', roundIndex: 5, nextQuestionIndex: 99 };
+    expect(transition(corrupt, 'showQuestion', ctx())).toEqual({
+      ok: true,
+      value: { phase: 'FINISHED' },
+    });
+  });
+
+  it('finishes rather than crashing if a stored question index is past the end of the quiz', () => {
+    const corrupt: GameState = { phase: 'QUESTION_READY', questionIndex: 99 };
     expect(transition(corrupt, 'openQuestion', ctx())).toEqual({
       ok: true,
       value: { phase: 'FINISHED' },
@@ -146,7 +171,7 @@ describe('transition: details', () => {
   });
 
   it('does not mutate the input state', () => {
-    const open = play(['startGame', 'openQuestion']);
+    const open = play(['startGame', 'showQuestion', 'openQuestion']);
     const snapshot = structuredClone(open);
     transition(open, 'closeQuestion', ctx());
     expect(open).toEqual(snapshot);
@@ -160,10 +185,17 @@ describe('transition: illegal moves', () => {
   const sample: Record<GameState['phase'], GameState> = {
     LOBBY: initialState,
     ROUND_INTRO: play(['startGame']),
-    QUESTION_OPEN: play(['startGame', 'openQuestion']),
-    QUESTION_CLOSED: play(['startGame', 'openQuestion', 'closeQuestion']),
-    ANSWER_REVEALED: play(['startGame', 'openQuestion', 'revealAnswer']),
-    SCOREBOARD: play(['startGame', 'openQuestion', 'revealAnswer', 'showScoreboard']),
+    QUESTION_READY: play(['startGame', 'showQuestion']),
+    QUESTION_OPEN: play(['startGame', 'showQuestion', 'openQuestion']),
+    QUESTION_CLOSED: play(['startGame', 'showQuestion', 'openQuestion', 'closeQuestion']),
+    ANSWER_REVEALED: play(['startGame', 'showQuestion', 'openQuestion', 'revealAnswer']),
+    SCOREBOARD: play([
+      'startGame',
+      'showQuestion',
+      'openQuestion',
+      'revealAnswer',
+      'showScoreboard',
+    ]),
     FINISHED: play(['endGame']),
   };
 
@@ -191,11 +223,18 @@ describe('currentQuestionIndex', () => {
   it('is null outside question phases and the index inside them', () => {
     expect(currentQuestionIndex(initialState)).toBeNull();
     expect(currentQuestionIndex(play(['startGame']))).toBeNull();
-    expect(currentQuestionIndex(play(['startGame', 'openQuestion']))).toBe(0);
-    expect(currentQuestionIndex(play(['startGame', 'openQuestion', 'closeQuestion']))).toBe(0);
-    expect(currentQuestionIndex(play(['startGame', 'openQuestion', 'revealAnswer']))).toBe(0);
+    expect(currentQuestionIndex(play(['startGame', 'showQuestion']))).toBe(0);
+    expect(currentQuestionIndex(play(['startGame', 'showQuestion', 'openQuestion']))).toBe(0);
     expect(
-      currentQuestionIndex(play(['startGame', 'openQuestion', 'revealAnswer', 'showScoreboard'])),
+      currentQuestionIndex(play(['startGame', 'showQuestion', 'openQuestion', 'closeQuestion'])),
+    ).toBe(0);
+    expect(
+      currentQuestionIndex(play(['startGame', 'showQuestion', 'openQuestion', 'revealAnswer'])),
+    ).toBe(0);
+    expect(
+      currentQuestionIndex(
+        play(['startGame', 'showQuestion', 'openQuestion', 'revealAnswer', 'showScoreboard']),
+      ),
     ).toBe(0);
     expect(currentQuestionIndex(play(['endGame']))).toBeNull();
   });

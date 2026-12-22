@@ -3,7 +3,7 @@ import type { AnswerPayload, SongQuestion } from '@xmas-quiz/shared';
 import { correctAnswerText, isAnswerCorrect, markAnswer } from '../../src/domain/answerMatching.ts';
 import { scoreQuestion, validateSubmission, yourResult } from '../../src/domain/answers.ts';
 import type { GameState } from '../../src/domain/gameState.ts';
-import { toPublicQuestion } from '../../src/domain/quizNavigation.ts';
+import { toHostQuestion } from '../../src/domain/quizNavigation.ts';
 import { pointsFor } from '../../src/domain/scoring.ts';
 
 const song: SongQuestion = {
@@ -48,13 +48,17 @@ describe('markAnswer for songs', () => {
 });
 
 describe('pointsFor with a fraction', () => {
-  it('halves the full score, speed bonus included, rounding to whole points', () => {
-    // 1000 + 500 × 15/20 = 1375 → 687.5 → 688
-    expect(pointsFor({ fraction: 0.5, elapsedMs: 5_000, timeLimitMs: 20_000 })).toBe(688);
+  it('halves the full score, rounding to whole points', () => {
+    // (1 + 99 × 15/20) / 2 = 37.6 → 38
+    expect(pointsFor({ fraction: 0.5, elapsedMs: 5_000, timeLimitMs: 20_000 })).toBe(38);
+  });
+
+  it('still scores a half-right answer at the very end', () => {
+    expect(pointsFor({ fraction: 0.5, elapsedMs: 20_000, timeLimitMs: 20_000 })).toBe(1);
   });
 
   it('clamps fractions outside 0..1', () => {
-    expect(pointsFor({ fraction: 2, elapsedMs: 20_000, timeLimitMs: 20_000 })).toBe(1000);
+    expect(pointsFor({ fraction: 2, elapsedMs: 20_000, timeLimitMs: 20_000 })).toBe(1);
     expect(pointsFor({ fraction: -1, elapsedMs: 0, timeLimitMs: 20_000 })).toBe(0);
   });
 });
@@ -84,12 +88,12 @@ describe('song submissions and scoring', () => {
 
   it('scores each player with their halves', () => {
     const results = scoreQuestion(song, 0, [
-      { playerId: 'nan', answer: sung('Fairytale of New York', ''), receivedAt: 20_000 },
-      { playerId: 'dad', answer: sung('Fairytale of New York', 'Pogues'), receivedAt: 20_000 },
+      { playerId: 'nan', answer: sung('Fairytale of New York', ''), receivedAt: 0 },
+      { playerId: 'dad', answer: sung('Fairytale of New York', 'Pogues'), receivedAt: 0 },
     ]);
     expect(results).toEqual([
-      { playerId: 'nan', correct: false, points: 500, parts: { title: true, artist: false } },
-      { playerId: 'dad', correct: true, points: 1000, parts: { title: true, artist: true } },
+      { playerId: 'nan', correct: false, points: 50, parts: { title: true, artist: false } },
+      { playerId: 'dad', correct: true, points: 100, parts: { title: true, artist: true } },
     ]);
   });
 });
@@ -126,9 +130,9 @@ describe('yourResult (what a reconnecting player is told)', () => {
   });
 });
 
-describe('toPublicQuestion for songs', () => {
-  it('sends the clip URL but no accepted answers', () => {
-    const pub = toPublicQuestion({ index: 3, roundIndex: 1, roundTitle: 'Music', question: song });
+describe('toHostQuestion for songs', () => {
+  it('sends the host the clip URL but no accepted answers', () => {
+    const pub = toHostQuestion({ index: 3, roundIndex: 1, roundTitle: 'Music', question: song });
     expect(pub).toEqual({
       kind: 'song',
       index: 3,

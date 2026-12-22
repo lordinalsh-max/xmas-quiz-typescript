@@ -106,14 +106,18 @@ export interface PublicMedia {
   readonly url: string;
 }
 
-/** What players see while a question is open — never includes the answer. */
+/**
+ * A question as sent over the WebSocket — never includes the answer. The quizmaster reads the
+ * question aloud, so `prompt` and `audio` are only ever sent to the host (ADR 0016).
+ */
 export type PublicQuestion =
   | {
       readonly kind: 'multipleChoice';
       readonly index: number;
       readonly roundIndex: number;
       readonly roundTitle: string;
-      readonly prompt: string;
+      /** Host only. */
+      readonly prompt?: string;
       readonly choices: readonly string[];
       readonly image?: PublicMedia;
       readonly timeLimitSeconds: number;
@@ -123,7 +127,8 @@ export type PublicQuestion =
       readonly index: number;
       readonly roundIndex: number;
       readonly roundTitle: string;
-      readonly prompt: string;
+      /** Host only. */
+      readonly prompt?: string;
       readonly image?: PublicMedia;
       readonly timeLimitSeconds: number;
     }
@@ -132,8 +137,9 @@ export type PublicQuestion =
       readonly index: number;
       readonly roundIndex: number;
       readonly roundTitle: string;
-      readonly prompt: string;
-      /** Played by the host screen only; phones show the two answer boxes. */
-      readonly audio: PublicMedia;
+      /** Host only. */
+      readonly prompt?: string;
+      /** Host only: the clip plays there; phones show the two answer boxes. */
+      readonly audio?: PublicMedia;
       readonly timeLimitSeconds: number;
     };

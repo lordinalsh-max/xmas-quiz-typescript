@@ -75,6 +75,14 @@ function PlayerScreen({
           <p className="lead">Get ready…</p>
         </section>
       );
+    case 'QUESTION_READY':
+      return (
+        <section className="stage">
+          <p className="eyebrow">{view.round?.title}</p>
+          <h1>Question {(view.questionIndex ?? 0) + 1}</h1>
+          <p className="lead">Listen to the quizmaster… 👂</p>
+        </section>
+      );
     case 'QUESTION_OPEN':
       // key: a fresh AnswerScreen (empty text box, no stale error) for every question.
       return view.question && view.deadline !== null ? (
@@ -104,7 +112,7 @@ function PlayerScreen({
           {me ? (
             <p className="lead">
               You&rsquo;re <strong>#{me.rank}</strong> with {me.score.toLocaleString('en-GB')}{' '}
-              points
+              {me.score === 1 ? 'point' : 'points'}
             </p>
           ) : null}
           <StandingsList standings={view.standings.slice(0, 5)} highlight={playerId} />
@@ -166,9 +174,8 @@ function AnswerScreen({
 
   return (
     <section className="stage stage--question">
-      <p className="eyebrow">
-        Question {question.index + 1} of {view.totalQuestions} · {question.roundTitle}
-      </p>
+      <p className="eyebrow">{question.roundTitle}</p>
+      <h1>Question {question.index + 1}</h1>
       <Countdown
         deadline={deadline}
         timeLimitSeconds={question.timeLimitSeconds}
@@ -177,7 +184,6 @@ function AnswerScreen({
       {question.kind !== 'song' && question.image ? (
         <img className="question-media" src={question.image.url} alt="Question picture" />
       ) : null}
-      <h1 className="question">{question.prompt}</h1>
 
       {answered ? (
         <p className="locked" role="status">
@@ -185,7 +191,7 @@ function AnswerScreen({
         </p>
       ) : question.kind === 'song' ? (
         <form className="form" onSubmit={submitSong}>
-          <p className="small">🎵 Listen to the host&rsquo;s screen. Half points for each part.</p>
+          <p className="small">🎵 Listen to the song. Half points for each part.</p>
           <label className="field">
             <span className="field__label">Song title</span>
             <input

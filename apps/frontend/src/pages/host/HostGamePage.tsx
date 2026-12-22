@@ -14,7 +14,8 @@ import type { GameView } from '../../state/gameReducer.ts';
 
 const LABELS: Record<HostCommand, string> = {
   startGame: 'Start the quiz',
-  openQuestion: 'Show the question',
+  showQuestion: 'Show the question',
+  openQuestion: 'Open answers',
   closeQuestion: 'Stop answers',
   revealAnswer: 'Reveal the answer',
   showScoreboard: 'Show scores',
@@ -25,14 +26,18 @@ const LABELS: Record<HostCommand, string> = {
 /** The command that moves the game forward in each phase: drawn as the big button. */
 const PRIMARY: Partial<Record<GameView['phase'], HostCommand>> = {
   LOBBY: 'startGame',
-  ROUND_INTRO: 'openQuestion',
+  ROUND_INTRO: 'showQuestion',
+  QUESTION_READY: 'openQuestion',
   QUESTION_OPEN: 'revealAnswer',
   QUESTION_CLOSED: 'revealAnswer',
   ANSWER_REVEALED: 'showScoreboard',
   SCOREBOARD: 'next',
 };
 
-/** The host's screen — designed to be shown on a TV or laptop the whole family can see. */
+/**
+ * The quizmaster's own screen. It shows each question in full so they can read it aloud, so it
+ * should not be on a TV the players can see (ADR 0016).
+ */
 export function HostGamePage() {
   const { gameId = '' } = useParams();
   const { session } = useServices();
@@ -152,6 +157,7 @@ function HostStage({ view, joinUrl }: { view: GameView; joinUrl: string }) {
           <h1>{view.round?.title}</h1>
         </section>
       );
+    case 'QUESTION_READY':
     case 'QUESTION_OPEN':
     case 'QUESTION_CLOSED':
     case 'ANSWER_REVEALED':
@@ -167,7 +173,10 @@ function HostStage({ view, joinUrl }: { view: GameView; joinUrl: string }) {
               clockOffsetMs={view.clockOffsetMs}
             />
           ) : null}
-          {view.question.kind === 'song' ? (
+          {/* Not while reading: the clip starts for everyone when answers open. */}
+          {view.question.kind === 'song' &&
+          view.question.audio &&
+          view.phase !== 'QUESTION_READY' ? (
             <SongPlayer
               key={view.question.index}
               url={view.question.audio.url}
@@ -190,7 +199,13 @@ function HostStage({ view, joinUrl }: { view: GameView; joinUrl: string }) {
               ))}
             </ol>
           ) : null}
-          {view.phase === 'ANSWER_REVEALED' ? (
+          {view.phase === 'QUESTION_READY' ? (
+            <p className="lead">
+              {view.question.kind === 'song'
+                ? 'Read this aloud, then open answers. The clip plays when you do.'
+                : 'Read the question aloud, then open answers.'}
+            </p>
+          ) : view.phase === 'ANSWER_REVEALED' ? (
             <p className="result result--good" aria-live="polite">
               Answer: {view.reveal?.correctAnswer}
             </p>
@@ -224,7 +239,7 @@ function HostStage({ view, joinUrl }: { view: GameView; joinUrl: string }) {
 /**
  * Plays a song question's clip through the host's speakers (players' phones stay silent, so
  * everyone hears one clip in sync). It starts when the question opens — the host has just
- * clicked "Show the question", which browsers count as permission to play sound — stops when
+ * clicked "Open answers", which browsers count as permission to play sound — stops when
  * answers close, and plays again at the reveal. If the browser still blocks it, the button works.
  */
 function SongPlayer({ url, phase }: { url: string; phase: GameView['phase'] }) {

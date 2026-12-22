@@ -1,8 +1,9 @@
 # 🎄 Christmas Quiz
 
-A live, phone-friendly family quiz. The host runs the game on a laptop or TV; family members
-join on their phones with a short code and a name. The host reveals questions, players answer
-against the clock, and a live scoreboard leads to a final podium.
+A live, phone-friendly family quiz. The quizmaster runs the game from their own screen;
+family members join on their phones with a short code and a name. The quizmaster reads each
+question aloud, then opens answers: players race the clock for 100 points down to 1, and a live
+scoreboard leads to a final podium.
 
 Built as a hands-on serverless TypeScript project: AWS Lambda, API Gateway (HTTP + WebSocket),
 DynamoDB single-table design, React + Vite, Terraform and CircleCI.
@@ -58,7 +59,10 @@ staging instead, set `XMAS_HTTP_API_URL` and `XMAS_WS_URL` before `npm run dev:f
 
 - **Players** join at `/join` with a 5-letter code and a name, and follow the host on `/play`.
 - **The host** unlocks with the passphrase at `/host`, creates quizzes (or loads the example),
-  starts a game and runs it from a TV-friendly screen that only shows the moves allowed next.
+  starts a game and runs it from a private screen that only shows the moves allowed next.
+  It shows each question in full to read aloud, so keep it off the TV.
+- **Phones never receive the question text**, only its number, and get the choices, picture or
+  answer box once the host opens answers ([ADR 0016](docs/adr/0016-quizmaster-led-questions.md)).
 - **Phones sleep, Wi-Fi drops.** The client reconnects with backoff (immediately when the tab
   becomes visible or the device comes back online) and asks for a full `game.state`. That
   snapshot includes anything missed while away — the revealed answer, your own result, and
@@ -91,7 +95,7 @@ sent. React Router 8 ships only ES modules, so Jest compiles it with SWC
 ### End-to-end test (Cypress)
 
 `e2e/cypress/e2e/fullGame.cy.ts` plays a whole game against a running site. Cypress drives
-the **host's screen** in a real browser — unlock, start the quiz, reveal, scores, podium —
+the **host's screen** in a real browser — unlock, start the quiz, open answers, reveal, scores, podium —
 while two **players are simulated in Node** (`e2e/src/players.ts`) through `cy.task`: they
 join over the HTTP API and answer over a WebSocket, exactly as a phone does. Cypress can only
 drive one browser, and the phone UI is already covered by the React Testing Library tests.

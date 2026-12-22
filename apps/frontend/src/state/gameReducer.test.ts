@@ -23,6 +23,7 @@ const gameState = (overrides: Partial<PublicGameState> = {}): PublicGameState =>
   roundIndex: null,
   roundTitle: null,
   totalQuestions: 3,
+  questionIndex: null,
   question: null,
   deadline: null,
   players: [{ playerId: 'p1', name: 'Nan', score: 0, connected: true }],
@@ -50,6 +51,54 @@ describe('gameReducer', () => {
     let view = server(initialGameView, { type: 'lobby.playerJoined', player });
     view = server(view, { type: 'lobby.playerJoined', player });
     expect(view.players).toEqual([player]);
+  });
+
+  it('announces a question by number only, clearing everything about the last one', () => {
+    const before: GameView = {
+      ...initialGameView,
+      phase: 'ANSWER_REVEALED',
+      questionIndex: 0,
+      question,
+      progress: { answered: 1, total: 2 },
+      myAnswer: { questionIndex: 0, answer: { kind: 'choice', choiceIndex: 0 }, acked: true },
+      reveal: { questionIndex: 0, correctAnswer: 'x' },
+    };
+    const view = server(before, {
+      type: 'question.ready',
+      questionIndex: 1,
+      roundIndex: 0,
+      roundTitle: 'Films',
+    });
+    expect(view).toMatchObject({
+      phase: 'QUESTION_READY',
+      questionIndex: 1,
+      round: { index: 0, title: 'Films' },
+      question: null,
+      deadline: null,
+      progress: null,
+      myAnswer: null,
+      reveal: null,
+    });
+  });
+
+  it('drops the last answer when a resync lands on the next question being read out', () => {
+    let view = server(initialGameView, {
+      type: 'question.opened',
+      question,
+      deadline: 1,
+      serverNow: 0,
+    });
+    view = gameReducer(view, {
+      type: 'answerSent',
+      questionIndex: 0,
+      answer: { kind: 'choice', choiceIndex: 1 },
+    });
+    view = server(view, {
+      type: 'game.state',
+      state: gameState({ phase: 'QUESTION_READY', questionIndex: 1 }),
+      serverNow: 0,
+    });
+    expect(view.myAnswer).toBeNull();
   });
 
   it('opens a question and clears the previous answer and reveal', () => {
@@ -130,17 +179,17 @@ describe('gameReducer', () => {
       type: 'answer.revealed',
       questionIndex: 0,
       correctAnswer: 'Rudolph',
-      you: { correct: true, points: 1400 },
+      you: { correct: true, points: 80 },
     });
     expect(view.reveal).toEqual({
       questionIndex: 0,
       correctAnswer: 'Rudolph',
-      you: { correct: true, points: 1400 },
+      you: { correct: true, points: 80 },
     });
-    const standings = [{ playerId: 'p1', name: 'Nan', score: 1400, rank: 1 }];
+    const standings = [{ playerId: 'p1', name: 'Nan', score: 80, rank: 1 }];
     view = server(view, { type: 'scoreboard.updated', standings });
     expect(view.phase).toBe('SCOREBOARD');
-    expect(view.players[0]?.score).toBe(1400);
+    expect(view.players[0]?.score).toBe(80);
     view = server(view, { type: 'game.finished', podium: standings });
     expect(view).toMatchObject({ phase: 'FINISHED', podium: standings });
   });
@@ -175,13 +224,17 @@ describe('gameReducer', () => {
     });
     const same = server(view, {
       type: 'game.state',
-      state: gameState({ phase: 'QUESTION_OPEN', question }),
+      state: gameState({ phase: 'QUESTION_OPEN', questionIndex: 0, question }),
       serverNow: 0,
     });
     expect(same.myAnswer).not.toBeNull();
     const other = server(view, {
       type: 'game.state',
-      state: gameState({ phase: 'QUESTION_OPEN', question: { ...question, index: 1 } }),
+      state: gameState({
+        phase: 'QUESTION_OPEN',
+        questionIndex: 1,
+        question: { ...question, index: 1 },
+      }),
       serverNow: 0,
     });
     expect(other.myAnswer).toBeNull();
@@ -198,15 +251,15 @@ describe('gameReducer', () => {
   it("restores a reveal and the player's result missed while the phone slept", () => {
     const view = server(initialGameView, {
       type: 'game.state',
-      state: gameState({ phase: 'ANSWER_REVEALED', question }),
+      state: gameState({ phase: 'ANSWER_REVEALED', questionIndex: 0, question }),
       serverNow: 0,
-      reveal: { questionIndex: 0, correctAnswer: 'Rudolph', you: { correct: true, points: 1375 } },
+      reveal: { questionIndex: 0, correctAnswer: 'Rudolph', you: { correct: true, points: 75 } },
       yourAnswer: { questionIndex: 0 },
     });
     expect(view.reveal).toEqual({
       questionIndex: 0,
       correctAnswer: 'Rudolph',
-      you: { correct: true, points: 1375 },
+      you: { correct: true, points: 75 },
     });
     expect(view.myAnswer).toEqual({ questionIndex: 0, answer: null, acked: true });
   });
@@ -225,7 +278,7 @@ describe('gameReducer', () => {
     });
     view = server(view, {
       type: 'game.state',
-      state: gameState({ phase: 'QUESTION_OPEN', question }),
+      state: gameState({ phase: 'QUESTION_OPEN', questionIndex: 0, question }),
       serverNow: 0,
       yourAnswer: { questionIndex: 0 },
     });
