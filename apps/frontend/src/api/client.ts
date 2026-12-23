@@ -36,6 +36,8 @@ export interface ApiClient {
   listQuizzes(hostKey: string): Promise<QuizSummaryResponse[]>;
   getQuiz(hostKey: string, quizId: string): Promise<QuizDetail>;
   createQuiz(hostKey: string, quiz: QuizInput): Promise<QuizSummaryResponse>;
+  /** Replaces the whole quiz. Games already started keep the version they started with. */
+  updateQuiz(hostKey: string, quizId: string, quiz: QuizInput): Promise<QuizSummaryResponse>;
   createGame(hostKey: string, quizId: string): Promise<CreateGameResponse>;
   /** Uploads a GIF/picture or song clip and returns its media key for the quiz. */
   uploadMedia(hostKey: string, file: File): Promise<string>;
@@ -127,6 +129,12 @@ export function createApiClient(baseUrl: string, fetchImpl: typeof fetch = fetch
     getQuiz: (hostKey, quizId) => call(`/quizzes/${encodeURIComponent(quizId)}`, { hostKey }),
     createQuiz: (hostKey, quiz) =>
       call('/quizzes', { method: 'POST', hostKey, body: JSON.stringify(quiz) }),
+    updateQuiz: (hostKey, quizId, quiz) =>
+      call(`/quizzes/${encodeURIComponent(quizId)}`, {
+        method: 'PUT',
+        hostKey,
+        body: JSON.stringify(quiz),
+      }),
     createGame: (hostKey, quizId) =>
       call('/games', { method: 'POST', hostKey, body: JSON.stringify({ quizId }) }),
   };

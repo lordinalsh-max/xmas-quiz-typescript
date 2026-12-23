@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router';
-import { LIMITS, QuizInputSchema } from '@xmas-quiz/shared';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { LIMITS, QuizInputSchema, type QuizInput } from '@xmas-quiz/shared';
 import { ApiRequestError } from '../../api/client.ts';
 import { ErrorBanner, Page } from '../../components/common.tsx';
 import {
@@ -37,17 +37,89 @@ function describePath(path: readonly PropertyKey[]): string {
   return parts.join(', ');
 }
 
-export function QuizEditorPage() {
+export function NewQuizPage() {
   const { api, session } = useServices();
-  const navigate = useNavigate();
   const hostKey = session.getHostKey();
-  const [draft, setDraft] = useState<Draft>(blankDraft);
+  if (!hostKey) return <Navigate to="/host" replace />;
+  return (
+    <QuizEditor
+      heading="New quiz"
+      initialDraft={blankDraft}
+      offerExample
+      onSave={(quiz) => api.createQuiz(hostKey, quiz)}
+    />
+  );
+}
+
+export function EditQuizPage() {
+  const { session } = useServices();
+  const { quizId } = useParams();
+  const hostKey = session.getHostKey();
+  if (!hostKey || !quizId) return <Navigate to="/host" replace />;
+  // The key remounts the page if the id in the URL changes, so no state leaks between quizzes.
+  return <LoadedQuizEditor key={quizId} hostKey={hostKey} quizId={quizId} />;
+}
+
+/** Fetches the quiz first: the editor copies it into its draft once, when it mounts. */
+function LoadedQuizEditor({ hostKey, quizId }: { hostKey: string; quizId: string }) {
+  const { api } = useServices();
+  const [quiz, setQuiz] = useState<QuizInput | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.getQuiz(hostKey, quizId).then(
+      (detail) => {
+        if (!cancelled) setQuiz(detail.quiz);
+      },
+      (e: unknown) => {
+        if (!cancelled)
+          setError(e instanceof ApiRequestError ? e.message : 'Could not load the quiz.');
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, hostKey, quizId]);
+
+  if (quiz === null) {
+    return (
+      <Page title="Edit quiz">
+        {error ? <ErrorBanner message={error} /> : <p className="lead">Loading…</p>}
+        <Link to="/host" className="link-button">
+          Back to quizzes
+        </Link>
+      </Page>
+    );
+  }
+  return (
+    <QuizEditor
+      heading="Edit quiz"
+      initialDraft={() => toDraft(quiz)}
+      onSave={(changed) => api.updateQuiz(hostKey, quizId, changed)}
+    />
+  );
+}
+
+/** The form shared by "New quiz" and "Edit quiz"; they differ in what it starts with and saves to. */
+function QuizEditor({
+  heading,
+  initialDraft,
+  offerExample = false,
+  onSave,
+}: {
+  heading: string;
+  initialDraft: () => Draft;
+  /** Only for new quizzes: loading the example replaces everything in the form. */
+  offerExample?: boolean;
+  onSave: (quiz: QuizInput) => Promise<unknown>;
+}) {
+  const navigate = useNavigate();
+  const [draft, setDraft] = useState<Draft>(initialDraft);
   const library = useLibrary();
   const [problems, setProblems] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  if (!hostKey) return <Navigate to="/host" replace />;
 
   // Small immutable-update helpers: React state must be replaced, not mutated.
   const updateRound = (ri: number, change: Partial<DraftRound>) =>
@@ -79,7 +151,7 @@ export function QuizEditorPage() {
     setProblems([]);
     setSaving(true);
     try {
-      await api.createQuiz(hostKey ?? '', parsed.data);
+      await onSave(parsed.data);
       void navigate('/host');
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : 'Could not save the quiz.');
@@ -88,15 +160,17 @@ export function QuizEditorPage() {
   }
 
   return (
-    <Page title="New quiz">
+    <Page title={heading}>
       <div className="actions actions--inline">
-        <button
-          type="button"
-          className="link-button"
-          onClick={() => setDraft(toDraft(exampleQuiz))}
-        >
-          Load the example quiz
-        </button>
+        {offerExample ? (
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => setDraft(toDraft(exampleQuiz))}
+          >
+            Load the example quiz
+          </button>
+        ) : null}
         <Link to="/host" className="link-button">
           Cancel
         </Link>

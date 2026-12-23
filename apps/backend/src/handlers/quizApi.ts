@@ -16,8 +16,8 @@ import {
 } from './http.ts';
 
 /**
- * Host only: POST /quizzes · GET /quizzes · GET /quizzes/{quizId} · POST /media/upload-url ·
- * GET /media/library · POST /media/library · POST /media/library/delete
+ * Host only: POST /quizzes · GET /quizzes · GET /quizzes/{quizId} · PUT /quizzes/{quizId} ·
+ * POST /media/upload-url · GET /media/library · POST /media/library · POST /media/library/delete
  */
 export function createQuizApiHandler(deps: () => AppDeps) {
   return async (event: HttpEvent): Promise<HttpResult> => {
@@ -43,6 +43,17 @@ export function createQuizApiHandler(deps: () => AppDeps) {
           const quizId = event.pathParameters?.['quizId'];
           const quiz = quizId ? await service.get(quizId) : null;
           return quiz ? json(200, quiz) : apiError(404, 'NOT_FOUND', 'No such quiz.');
+        }
+        case 'PUT /quizzes/{quizId}': {
+          const body = readJsonBody(event);
+          if (!body.ok) return apiError(400, 'VALIDATION', 'Body must be JSON.');
+          const quizId = event.pathParameters?.['quizId'];
+          if (!quizId) return apiError(404, 'NOT_FOUND', 'No such quiz.');
+          const updated = await service.update(quizId, body.value);
+          if (updated.ok) return json(200, updated.value);
+          return updated.error.code === 'VALIDATION'
+            ? apiError(400, 'VALIDATION', updated.error.message)
+            : apiError(404, 'NOT_FOUND', 'No such quiz.');
         }
         case 'POST /media/upload-url': {
           const body = readJsonBody(event);

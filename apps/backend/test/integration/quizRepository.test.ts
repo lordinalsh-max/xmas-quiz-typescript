@@ -30,6 +30,36 @@ describe('QuizRepository', () => {
     });
   });
 
+  it('replaces the content of a quiz and keeps its place in the list (AP1)', async () => {
+    await quizzes.create('edit-me', sampleQuiz, 2_000);
+    await quizzes.create('made-later', sampleQuiz, 3_000);
+    const changed = { title: 'Edited', rounds: sampleQuiz.rounds.slice(0, 1) };
+
+    const updated = await quizzes.update('edit-me', changed, 4_000);
+
+    const expected = {
+      quizId: 'edit-me',
+      title: 'Edited',
+      questionCount: changed.rounds[0]?.questions.length,
+      createdAt: 2_000,
+      updatedAt: 4_000,
+    };
+    expect(updated).toEqual({ ok: true, value: { ...expected, quiz: changed } });
+    expect(await quizzes.get('edit-me')).toEqual({ ...expected, quiz: changed });
+    const list = await quizzes.list();
+    expect(list).toContainEqual(expected);
+    const ids = list.map((q) => q.quizId);
+    expect(ids.indexOf('made-later')).toBeLessThan(ids.indexOf('edit-me'));
+  });
+
+  it('does not create a quiz when updating an unknown id', async () => {
+    expect(await quizzes.update('ghost', sampleQuiz, 1_000)).toEqual({
+      ok: false,
+      error: 'NOT_FOUND',
+    });
+    expect(await quizzes.get('ghost')).toBeNull();
+  });
+
   it('returns null for an unknown quiz', async () => {
     expect(await quizzes.get('nope')).toBeNull();
   });

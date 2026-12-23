@@ -461,6 +461,12 @@ a {
   background: var(--bg-raised);
 }
 
+.quiz-list__actions {
+  display: grid;
+  gap: 0.5rem;
+  text-align: center;
+}
+
 .round,
 .question-editor {
   margin: 1rem 0;

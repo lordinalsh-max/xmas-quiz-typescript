@@ -2,6 +2,7 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
+  UpdateCommand,
   type DynamoDBDocumentClient,
 } from '@aws-sdk/lib-dynamodb';
 import type { QuizInput } from '@xmas-quiz/shared';
@@ -52,6 +53,47 @@ export class QuizRepository {
       return ok(item);
     } catch (error) {
       if (isConditionalCheckFailed(error)) return err('EXISTS');
+      throw error;
+    }
+  }
+
+  /**
+   * AP1. Replaces the content of an existing quiz. `createdAt` and the QuizList sort key stay as
+   * they are, so an edited quiz keeps its place in the list. Games already created are not
+   * affected: each one plays from its own snapshot.
+   */
+  async update(
+    quizId: string,
+    quiz: QuizInput,
+    now: number,
+  ): Promise<Result<QuizItem, 'NOT_FOUND'>> {
+    try {
+      const { Attributes } = await this.db.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: keys.quiz(quizId),
+          UpdateExpression:
+            'SET #title = :title, #questionCount = :questionCount, #updatedAt = :now, #quiz = :quiz',
+          // Without this, UpdateItem would create a half-formed item for an unknown id.
+          ConditionExpression: 'attribute_exists(PK)',
+          ExpressionAttributeNames: {
+            '#title': 'title',
+            '#questionCount': 'questionCount',
+            '#updatedAt': 'updatedAt',
+            '#quiz': 'quiz',
+          },
+          ExpressionAttributeValues: {
+            ':title': quiz.title,
+            ':questionCount': countQuestions(quiz),
+            ':now': now,
+            ':quiz': quiz,
+          },
+          ReturnValues: 'ALL_NEW',
+        }),
+      );
+      return ok(parseItem(QuizItemSchema, Attributes, 'quiz'));
+    } catch (error) {
+      if (isConditionalCheckFailed(error)) return err('NOT_FOUND');
       throw error;
     }
   }

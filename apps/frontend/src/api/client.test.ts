@@ -41,6 +41,16 @@ describe('API client', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.example/quizzes/a%2Fb');
   });
 
+  it('sends an edited quiz as a PUT to that quiz', async () => {
+    const { api, fetchMock } = client(response(200, { quizId: 'q1' }));
+    const quiz = { title: 'T', rounds: [] };
+    await api.updateQuiz('k', 'q1', quiz);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('https://api.example/quizzes/q1');
+    expect(init?.method).toBe('PUT');
+    expect(init?.body).toBe(JSON.stringify(quiz));
+  });
+
   it("turns an error response into ApiRequestError with the server's code and message", async () => {
     const { api } = client(response(409, { error: { code: 'NAME_TAKEN', message: 'Taken' } }));
     await expect(api.joinGame({ joinCode: 'ACDEF', name: 'Nan' })).rejects.toEqual(

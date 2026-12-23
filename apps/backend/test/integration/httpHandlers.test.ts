@@ -85,6 +85,29 @@ describe('quiz API (host only)', () => {
     expect(parseBody(one)).toMatchObject({ quizId, quiz: sampleQuiz });
   });
 
+  const putQuiz = (quizId: string, body: unknown, headers: Record<string, string> = hostHeaders) =>
+    quizApi(
+      httpEvent({ routeKey: 'PUT /quizzes/{quizId}', pathParameters: { quizId }, body, headers }),
+    );
+
+  it('updates a quiz', async () => {
+    const quizId = await createQuiz();
+    const changed = { ...sampleQuiz, title: 'Edited' };
+
+    const res = await putQuiz(quizId, changed);
+    expect(res.statusCode).toBe(200);
+    expect(parseBody(res)).toMatchObject({ quizId, title: 'Edited' });
+    expect((await h.deps.quizzes.get(quizId))?.quiz).toEqual(changed);
+  });
+
+  it('refuses an update that is invalid, for an unknown quiz, or without the passphrase', async () => {
+    const quizId = await createQuiz();
+    expect((await putQuiz(quizId, { title: '', rounds: [] })).statusCode).toBe(400);
+    expect((await putQuiz('nope', sampleQuiz)).statusCode).toBe(404);
+    expect((await putQuiz(quizId, sampleQuiz, {})).statusCode).toBe(401);
+    expect((await h.deps.quizzes.get(quizId))?.quiz).toEqual(sampleQuiz);
+  });
+
   it('returns 400 with a readable message for an invalid quiz', async () => {
     const res = await quizApi(
       httpEvent({

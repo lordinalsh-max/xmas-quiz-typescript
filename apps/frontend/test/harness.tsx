@@ -52,6 +52,7 @@ export function fakeApi(): { [K in keyof ApiClient]: jest.MockedFunction<ApiClie
     listQuizzes: jest.fn<ApiClient['listQuizzes']>(),
     getQuiz: jest.fn<ApiClient['getQuiz']>(),
     createQuiz: jest.fn<ApiClient['createQuiz']>(),
+    updateQuiz: jest.fn<ApiClient['updateQuiz']>(),
     createGame: jest.fn<ApiClient['createGame']>(),
     uploadMedia: jest.fn<ApiClient['uploadMedia']>(),
     // An empty library unless a test says otherwise: every editor visit loads it.
