@@ -67,7 +67,9 @@ export function toDraft(quiz: QuizInput): Draft {
           case 'multipleChoice':
             return {
               ...common,
-              choices: [...q.choices],
+              // Keep the usual number of boxes, so a choice can be added to a question saved
+              // with fewer. Boxes left blank are dropped again on save.
+              choices: [...q.choices, ...common.choices.slice(q.choices.length)],
               correctIndex: q.correctIndex,
               imageKey: q.image?.key ?? null,
             };

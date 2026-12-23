@@ -58,7 +58,7 @@ staging instead, set `XMAS_HTTP_API_URL` and `XMAS_WS_URL` before `npm run dev:f
 ## How the app behaves
 
 - **Players** join at `/join` with a 5-letter code and a name, and follow the host on `/play`.
-- **The host** unlocks with the passphrase at `/host`, creates quizzes (or loads the example),
+- **The host** unlocks with the passphrase at `/host`, creates and edits quizzes (or loads the example),
   starts a game and runs it from a private screen that only shows the moves allowed next.
   It shows each question in full to read aloud, so keep it off the TV.
 - **Phones never receive the question text**, only its number, and get the choices, picture or

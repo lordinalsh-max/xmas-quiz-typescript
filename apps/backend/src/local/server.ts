@@ -133,6 +133,13 @@ const httpRoutes: {
     handler: createQuizApiHandler(getDeps),
   },
   {
+    method: 'PUT',
+    pattern: /^\/quizzes\/([^/]+)$/,
+    routeKey: 'PUT /quizzes/{quizId}',
+    params: ['quizId'],
+    handler: createQuizApiHandler(getDeps),
+  },
+  {
     method: 'POST',
     pattern: /^\/media\/upload-url$/,
     routeKey: 'POST /media/upload-url',
@@ -176,7 +183,7 @@ const onMessage = createMessageHandler(getDeps);
 
 const corsHeaders = {
   'access-control-allow-origin': FRONTEND_ORIGIN,
-  'access-control-allow-methods': 'GET,POST,OPTIONS',
+  'access-control-allow-methods': 'GET,POST,PUT,OPTIONS',
   'access-control-allow-headers': 'content-type,x-host-key',
   'access-control-max-age': '3600',
 };

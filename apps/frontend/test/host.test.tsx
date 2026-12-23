@@ -540,3 +540,79 @@ describe('Host: quiz list wording', () => {
     expect(screen.getByText('2 questions')).toBeInTheDocument();
   });
 });
+
+describe('Host: editing a quiz', () => {
+  const summary = {
+    quizId: 'q1',
+    title: exampleQuiz.title,
+    questionCount: 7,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  it('opens a quiz from the list, filled in, and saves the changes to the same quiz', async () => {
+    const user = userEvent.setup();
+    const h = renderApp('/host', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.listQuizzes.mockResolvedValue([summary]);
+      api.getQuiz.mockResolvedValue({ ...summary, quiz: exampleQuiz });
+      api.updateQuiz.mockResolvedValue(summary);
+    });
+    await user.click(await screen.findByRole('link', { name: `Edit ${exampleQuiz.title}` }));
+
+    expect(await screen.findByRole('heading', { name: 'Edit quiz' })).toBeInTheDocument();
+    expect(h.api.getQuiz).toHaveBeenCalledWith('mince-pies', 'q1');
+    const title = await screen.findByLabelText('Quiz title');
+    expect(title).toHaveValue(exampleQuiz.title);
+    expect(screen.queryByRole('button', { name: /example quiz/i })).not.toBeInTheDocument();
+
+    await user.clear(title);
+    await user.type(title, 'Boxing Day Quiz');
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+
+    expect(h.api.updateQuiz).toHaveBeenCalledWith('mince-pies', 'q1', {
+      ...exampleQuiz,
+      title: 'Boxing Day Quiz',
+    });
+    expect(h.api.createQuiz).not.toHaveBeenCalled();
+    expect(await screen.findByRole('heading', { name: 'Your quizzes' })).toBeInTheDocument();
+  });
+
+  it('can add a choice to a question saved with only two', async () => {
+    const user = userEvent.setup();
+    const saved = {
+      kind: 'multipleChoice' as const,
+      prompt: 'Red nose?',
+      choices: ['Dasher', 'Rudolph'],
+      correctIndex: 1,
+      timeLimitSeconds: 20,
+    };
+    const quizWith = (choices: string[]) => ({
+      title: 'Mini',
+      rounds: [{ title: 'Round 1', questions: [{ ...saved, choices }] }],
+    });
+    const h = renderApp('/host/quizzes/q1/edit', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.getQuiz.mockResolvedValue({ ...summary, quiz: quizWith(saved.choices) });
+      api.updateQuiz.mockResolvedValue(summary);
+      api.listQuizzes.mockResolvedValue([]);
+    });
+    await user.type(await screen.findByLabelText('Choice 3'), 'Vixen');
+    await user.click(screen.getByRole('button', { name: 'Save quiz' }));
+    expect(h.api.updateQuiz).toHaveBeenCalledWith(
+      'mince-pies',
+      'q1',
+      quizWith(['Dasher', 'Rudolph', 'Vixen']),
+    );
+  });
+
+  it('says so when the quiz cannot be loaded', async () => {
+    renderApp('/host/quizzes/nope/edit', ({ session, api }) => {
+      session.setHostKey('mince-pies');
+      api.getQuiz.mockRejectedValue(new ApiRequestError(404, 'NOT_FOUND', 'No such quiz.'));
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('No such quiz.');
+    expect(screen.queryByRole('button', { name: 'Save quiz' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to quizzes' })).toBeInTheDocument();
+  });
+});

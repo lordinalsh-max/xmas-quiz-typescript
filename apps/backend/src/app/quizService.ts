@@ -9,6 +9,8 @@ export interface ValidationFailure {
   readonly message: string;
 }
 
+export type UpdateQuizError = ValidationFailure | { readonly code: 'NOT_FOUND' };
+
 export class QuizService {
   constructor(private readonly deps: Pick<AppDeps, 'quizzes' | 'ids' | 'clock'>) {}
 
@@ -25,6 +27,18 @@ export class QuizService {
     );
     if (!created.ok) throw new Error('Quiz id collision'); // random UUIDs: should never happen
     const { quiz, ...summary } = created.value;
+    return ok(summary);
+  }
+
+  /** Replaces a whole quiz, validated exactly as on create. */
+  async update(quizId: string, body: unknown): Promise<Result<QuizSummary, UpdateQuizError>> {
+    const parsed = QuizInputSchema.safeParse(body);
+    if (!parsed.success) {
+      return err({ code: 'VALIDATION', message: z.prettifyError(parsed.error) });
+    }
+    const updated = await this.deps.quizzes.update(quizId, parsed.data, this.deps.clock.now());
+    if (!updated.ok) return err({ code: updated.error });
+    const { quiz, ...summary } = updated.value;
     return ok(summary);
   }
 

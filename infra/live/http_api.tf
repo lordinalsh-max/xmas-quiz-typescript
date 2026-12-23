@@ -5,6 +5,7 @@ locals {
     "POST /quizzes"              = "quiz-api"
     "GET /quizzes"               = "quiz-api"
     "GET /quizzes/{quizId}"      = "quiz-api"
+    "PUT /quizzes/{quizId}"      = "quiz-api"
     "POST /media/upload-url"     = "quiz-api"
     "GET /media/library"         = "quiz-api"
     "POST /media/library"        = "quiz-api"
@@ -22,7 +23,7 @@ resource "aws_apigatewayv2_api" "http" {
   # Browsers call the API from the CloudFront origin; API Gateway answers CORS preflights.
   cors_configuration {
     allow_origins = concat(["https://${aws_cloudfront_distribution.site.domain_name}"], var.extra_cors_origins)
-    allow_methods = ["GET", "POST", "OPTIONS"]
+    allow_methods = ["GET", "POST", "PUT", "OPTIONS"]
     allow_headers = ["content-type", "x-host-key"]
     max_age       = 3600
   }

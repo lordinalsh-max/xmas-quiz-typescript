@@ -137,16 +137,25 @@ function QuizList({ hostKey, onLock }: { hostKey: string; onLock: () => void }) 
                 <br />
                 {q.questionCount} {q.questionCount === 1 ? 'question' : 'questions'}
               </span>
-              <button
-                type="button"
-                className="button button--primary"
-                disabled={starting !== null}
-                onClick={() => {
-                  void start(q.quizId);
-                }}
-              >
-                {starting === q.quizId ? 'Starting…' : 'Start game'}
-              </button>
+              <div className="quiz-list__actions">
+                <Link
+                  className="button"
+                  to={`/host/quizzes/${encodeURIComponent(q.quizId)}/edit`}
+                  aria-label={`Edit ${q.title}`}
+                >
+                  Edit
+                </Link>
+                <button
+                  type="button"
+                  className="button button--primary"
+                  disabled={starting !== null}
+                  onClick={() => {
+                    void start(q.quizId);
+                  }}
+                >
+                  {starting === q.quizId ? 'Starting…' : 'Start game'}
+                </button>
+              </div>
             </li>
           ))}
         </ul>
