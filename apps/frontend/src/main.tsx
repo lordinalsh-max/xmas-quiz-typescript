@@ -7,6 +7,7 @@ import { loadConfig } from './config.ts';
 import { createConnectFn } from './live/connection.ts';
 import { ServicesProvider, type Services } from './services.tsx';
 import { createSession } from './session.ts';
+import { Snowfall } from './snow/Snowfall.tsx';
 import './styles.css';
 
 const container = document.getElementById('root');
@@ -23,6 +24,7 @@ try {
   };
   root.render(
     <StrictMode>
+      <Snowfall />
       <ServicesProvider services={services}>
         <BrowserRouter>
           <App />
